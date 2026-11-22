@@ -995,7 +995,7 @@ function norm(id, d) {
   const kind = KINDS[d.kind] ? d.kind : 'see', title = str(d.name).trim();
   const photos = [];
   if (d.photos && typeof d.photos === 'object') for (const [k, v] of Object.entries(d.photos)) {
-    if (v && typeof v === 'object' && (typeof v.a === 'string' || typeof v.d === 'string')) photos.push({ key: k, a: v.a || '', d: v.d || '', t: v.t === 1 || v.t === true, by: str(v.by), at: numv(v.at) || 0 });
+    if (v && typeof v === 'object' && (typeof v.a === 'string' || typeof v.d === 'string')) photos.push({ key: k, a: v.a || '', d: v.d || '', t: v.t === 1 || v.t === true, w: v.w === 1 || v.w === true, title: str(v.title).trim().slice(0, 80), medium: str(v.medium).trim().slice(0, 40), drawn: isIso(v.drawn) ? v.drawn : '', by: str(v.by), at: numv(v.at) || 0 });
   }
   photos.sort((a, b) => a.at - b.at);
   const likes = {}; if (d.likes && typeof d.likes === 'object') for (const [k, v] of Object.entries(d.likes)) if (v === true) likes[k] = true;
@@ -1180,7 +1180,7 @@ async function saveSettings(partial) {
 }
 const newId = (p = 'p') => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const ticketsOf = p => p ? p.photos.filter(f => f.t) : [];
-const picsOf = p => p ? p.photos.filter(f => !f.t) : [];
+const picsOf = p => p ? p.photos.filter(f => !f.t && !f.w) : [];   // photos; tickets (t) and artworks (w) are kept apart
 function canEdit() { return S.mode !== 'loading' && S.canWrite !== false; }
 let toastT = null;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 3400); }
@@ -1307,12 +1307,12 @@ function renderPins() {
     if (!hasLoc(p)) continue;
     keep.add(p.id);
     let el = pinEls.get(p.id);
-    const f0 = picsOf(p)[0], src = f0 ? photoSrc(f0) : '';
+    const a0 = artsOf(p)[0], f0 = a0 || picsOf(p)[0], src = f0 ? photoSrc(f0) : '';   // an artwork shows before a photo
     const n = p.kind === 'stay' ? cs.get(p.id) : null;
     const sig = JSON.stringify([p.name, p.kind, p.status, n, src.length, src.slice(0, 40)]);
     if (!el) { el = document.createElement('button'); el.type = 'button'; el.dataset.id = p.id; pinsEl.appendChild(el); pinEls.set(p.id, el); }
     if (el._sig !== sig) { el.innerHTML = `${src ? `<span class="pp"><img src="${esc(src)}" alt="" loading="lazy" decoding="async"></span>` : ''}<span class="pm">${glyph(p.kind, { status: p.status, n })}</span><span class="pl">${esc(p.name)}</span>`; el._sig = sig; }
-    el.className = `pin ${p.kind} ${p.status}` + (p.id === S.sel ? ' sel' : '') + (S.day && !onDay(p, S.day) ? ' dim' : '');
+    el.className = `pin ${p.kind} ${p.status}` + (a0 ? ' hasart' : '') + (p.id === S.sel ? ' sel' : '') + ((S.day && !onDay(p, S.day)) || (S.artOnly && !a0) ? ' dim' : '');
     el.setAttribute('aria-label', `${p.name}, ${KINDS[p.kind].label}`);
     el._p = p;
     const peer = S.peers.find(pe => pe.presence && pe.presence.sel === p.id);
@@ -1324,6 +1324,8 @@ function renderPins() {
     else if (tg) tg.remove();
   }
   for (const [id, el] of pinEls) if (!keep.has(id)) { el.remove(); pinEls.delete(id); }
+  const ab = $('#artBtn'), anyArt = [...S.places.values()].some(p => hasLoc(p) && artsOf(p).length);
+  if (ab) { if (!anyArt) S.artOnly = false; ab.hidden = !anyArt; ab.setAttribute('aria-pressed', !!S.artOnly); }
   renderGhosts(); positionAll();
 }
 function renderGhosts() {
@@ -1671,10 +1673,10 @@ const moneyIcon = () => COUNTRY().cur === 'JPY' ? 'yen' : 'wallet';
 const phrasesTitle = () => COUNTRY().words ? 'Local words' : 'Phrases';
 let VIEWS = [], NAV = [];
 function renderNav() {
-  VIEWS = [['today', 'Today', 'today'], ['plan', 'Plan', 'plan'], ['stays', 'Stays', 'stay'], ['spend', 'Spend', moneyIcon()], ['notes', 'Notes', 'note'], ['stamps', BOOK().title, 'stamp'], ['phrases', phrasesTitle(), 'chat']];
+  VIEWS = [['today', 'Today', 'today'], ['plan', 'Plan', 'plan'], ['stays', 'Stays', 'stay'], ['spend', 'Spend', moneyIcon()], ['notes', 'Notes', 'note'], ['stamps', BOOK().title, 'stamp'], ['sketchbook', 'Sketchbook', 'brush'], ['phrases', phrasesTitle(), 'chat']];
   NAV = [['today', 'Today', 'today'], ['map', 'Map', 'mapnav'], ['plan', 'Plan', 'plan'], ['spend', 'Spend', moneyIcon()], ['more', 'More', 'more']];
   $('#rail').innerHTML = VIEWS.map(([k, l, ic]) => `<button type="button" data-nav="${k}" aria-current="${S.tab === k}">${icon(ic)}${l}</button>`).join('');
-  const cur = S.view === 'map' ? 'map' : ['stays', 'notes', 'stamps', 'phrases', 'more'].includes(S.tab) ? 'more' : S.tab;
+  const cur = S.view === 'map' ? 'map' : ['stays', 'notes', 'stamps', 'sketchbook', 'phrases', 'more'].includes(S.tab) ? 'more' : S.tab;
   $('#appnav').innerHTML = NAV.map(([k, l, ic]) => `<button type="button" data-nav="${k}" aria-current="${cur === k}">${icon(ic)}${l}</button>`).join('');
 }
 function setView(v) {
@@ -1739,7 +1741,7 @@ function renderPanel() {
     body.innerHTML = `<div class="empty"><b>${S.mode === 'slow' ? 'Still connecting to your shared map' : 'Opening your trip…'}</b>Your stays, plans, spending and photos will appear here.</div>`; return;
   }
   let tab = S.tab; if (tab === 'more' && !isPhone()) tab = 'today';
-  body.innerHTML = ({ today: todayHTML, plan: planHTML, stays: staysHTML, spend: spendHTML, notes: notesHTML, stamps: stampsHTML, phrases: phrasesHTML, more: moreHTML }[tab] || todayHTML)();
+  body.innerHTML = ({ today: todayHTML, plan: planHTML, stays: staysHTML, spend: spendHTML, notes: notesHTML, stamps: stampsHTML, sketchbook: sketchbookHTML, phrases: phrasesHTML, more: moreHTML }[tab] || todayHTML)();
   body.scrollTop = keep;
 }
 function thumbHTML(p, n) {
@@ -1803,7 +1805,7 @@ function todayHTML() {
       <div class="big-num">${money(spentToday)}${b ? `<span class="muted" style="font-size:14px;font-weight:600;letter-spacing:0"> of ${money(b)}</span>` : ''}</div>
       ${b ? `<div class="meter ${spentToday > b ? 'over' : ''}"><i style="width:${pct}%"></i></div>` : '<div class="muted" style="font-size:13px">Set a daily budget on the Spend tab to track it here.</div>'}</div>
     ${nearHTML()}
-    <div class="sec"><span class="label">Quick</span><div class="quick"><button class="btn" type="button" data-nav="phrases">${icon('chat')}${phrasesTitle()}</button><button class="btn" type="button" data-nav="spend">${icon(moneyIcon())}Convert</button><button class="btn" type="button" data-nav="map">${icon('mapnav')}Map</button></div></div>`;
+    <div class="sec"><span class="label">Quick</span><div class="quick">${canEdit() ? `<button class="btn" type="button" data-art-add>${icon('brush')}Add artwork</button>` : ''}<button class="btn" type="button" data-nav="phrases">${icon('chat')}${phrasesTitle()}</button><button class="btn" type="button" data-nav="spend">${icon(moneyIcon())}Convert</button><button class="btn" type="button" data-nav="map">${icon('mapnav')}Map</button></div></div>`;
 }
 const gmaps = p => `https://www.google.com/maps/search/?api=1&query=${p.kind === 'note' || !p.name ? `${p.lat},${p.lng}` : encodeURIComponent(p.name + (p.ja ? ' ' + p.ja : ''))}`;
 
@@ -1926,7 +1928,7 @@ function stampsHTML() {
   const total = [...S.places.values()].filter(p => p.kind !== 'note').length, bk = BOOK(), kind = COUNTRY().book;
   return viewHead(bk.title, `${v.length} of ${total} places`) + `<div class="sec">${v.length ? `<div class="stampbook ${kind}">${v.map(p => `<button class="stampcell" type="button" data-id="${esc(p.id)}">${stampSVG(p)}<span>${esc(fmtShort(p.visited))}</span></button>`).join('')}</div>`
     : `<div class="empty" style="padding:0"><b>No ${esc(bk.count)} yet</b>${esc(COUNTRY().bookNote)} Open a place and tap "We've been here" to add it to this book.</div>`}</div>
-    ${PWA ? `<div class="sec"><span class="label">Keep it</span><div class="acts"><button class="btn" type="button" data-keepsake>${icon('doc')}Make a keepsake book</button></div><div class="fine">Turns the trip into pages ready for a printed photo book: a cover with your route, then every photo you added, one to a page, with its place and date. Sized for a 20 × 15 cm landscape book. Made on this device.</div></div>` : ''}`;
+    ${PWA ? `<div class="sec"><span class="label">Keep it</span><div class="acts"><button class="btn" type="button" data-keepsake="all">${icon('doc')}Make a keepsake book</button>${allArts().length ? `<button class="btn" type="button" data-keepsake="sketch">${icon('brush')}Make a sketchbook</button>` : ''}</div><div class="fine">Turns the trip into pages ready for a printed photo book: a cover with your route, then every photo and artwork you added, one to a page, with its place and date.${allArts().length ? ' The sketchbook has your artworks only.' : ''} Sized for a 20 × 15 cm landscape book. Made on this device.</div></div>` : ''}`;
 }
 function phrasesHTML() {
   let i = 0;
@@ -1940,6 +1942,7 @@ function moreHTML() {
     item('stays', 'Stays', glyph('stay', { status: 'booked' }), `${n.filter(p => p.kind === 'stay').length} stays and the nights still to sort`) +
     item('notes', 'Notes and maybes', glyph('note'), `${n.filter(p => p.kind === 'note').length} notes`) +
     item('stamps', BOOK().title, glyph('see'), `${n.filter(p => p.visited).length} ${BOOK().count}`) +
+    item('sketchbook', 'Sketchbook', glyph('craft'), (k => k ? `${k} artwork${k === 1 ? '' : 's'} from the trip` : 'Drawings and paintings from the trip')(allArts().length)) +
     item('phrases', phrasesTitle(), glyph('food'), !PHRASES_NOW().length ? 'No phrase card for this trip' : COUNTRY().words ? `Words and customs that differ in ${esc(COUNTRY().name)}` : `${esc(LANG())} to show staff and drivers`) +
     (canEdit() ? `<div class="sec"><span class="label">Add from websites</span><div class="acts"><button class="btn" type="button" data-paste>${icon('clip')}Paste from a site or email</button><button class="btn" type="button" data-pdf>${icon('doc')}Import a booking PDF</button><button class="btn" type="button" data-gmimport>${icon('download')}Import a Google Maps list</button><a class="btn" href="${PWA ? 'clip.html' : CLIP_PAGE}" target="_blank" rel="noopener">${icon('link')}Set up the Add to Waymark button</a></div><div class="fine">On a booking or ticket page in Safari or Brave, tap your Add to Waymark bookmark, then come back here and paste. Booking PDFs saved in Files can be imported too. A Saved or shared Google Maps list comes in as maybes. Add ticket screenshots from a place's card.</div></div>` : '') +
     (PWA ? `<div class="sec"><span class="label">This phone</span><div class="acts"><button class="btn" type="button" data-act="share">${icon('share')}Share trip file</button><label class="btn">${icon('upload')}Import trip file<input type="file" class="tripImport" accept=".json,application/json" hidden></label><button class="btn" type="button" data-act="settings">${icon('settings')}Trip settings</button><button class="btn" type="button" data-act="trips">${icon('route')}Trips and next country</button></div><div class="fine">Each phone keeps its own copy. To sync, share your trip file and import it on the other phone. The newest change wins.</div></div>` : '');
@@ -2119,6 +2122,7 @@ function renderCard() {
       ${p.address ? `<dt>Address</dt><dd>${copy(p.address, 'address')}</dd>` : ''}${p.addressJa ? `<dt>${esc(ADDR_LBL())}</dt><dd class="ja" lang="${esc(COUNTRY().lang)}">${copy(p.addressJa, (LANG() || 'local') + ' address')}</dd>` : ''}${p.phone ? `<dt>Phone</dt><dd>${copy(p.phone, 'phone number')}</dd>` : ''}</dl>` : ''}${tixRow}</div></div>` : '';
   const photos = pics.map((f, j) => { const src = photoSrc(f); return src ? `<button class="ph" type="button" data-ph="${j}" aria-label="Open photo ${j + 1}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async"></button>` : ''; }).join('');
   const addPh = editable ? `<button class="ph add" type="button" id="addPhoto">${icon('camera')}<span>Add photos</span></button>` : '';
+  const arts = artsOf(p), artRow = arts.length ? `<div class="cardarts"><span class="label">Artworks</span><div class="sketchgrid">${arts.map(f => `<button class="sketch" type="button" data-art="${esc(f.key)}" aria-label="Open ${esc(artLabel(p, f))}"><span class="frame"><img src="${esc(photoSrc(f))}" alt="" loading="lazy" decoding="async"></span>${f.title ? `<span class="sk-t">${esc(f.title)}</span>` : ''}</button>`).join('')}</div></div>` : '';
   let ideas = '';
   if (S.ideas && S.ideas.for === p.id) {
     const I = S.ideas;
@@ -2139,13 +2143,14 @@ function renderCard() {
     <div class="chips"><span class="chip soft">${glyph(p.kind, { status: p.status })}${esc(k.label)}</span><span class="chip ${p.status}">${statusLabel(p)}</span><span class="when num">${whenText(p)}</span></div>
     ${peersHere.map(pe => `<div class="peerhere" style="--pc:${esc(who(pe.by).color)}"><i></i>${esc(firstName(pe.by))} is looking at this too</div>`).join('')}
     ${price}${wallet}
-    ${photos || addPh ? `<div class="photos">${photos}${addPh}</div>` : ''}
+    ${photos || addPh ? `<div class="photos">${photos}${addPh}</div>` : ''}${artRow}
     ${p.notes ? `<div class="notes">${esc(p.notes)}</div>` : ''}
     <div class="acts">
       <button class="btn btn-sm love ${iLike ? 'on' : ''}" type="button" id="loveBtn" ${editable ? '' : 'disabled'} aria-pressed="${iLike}">${icon('heart')}${iLike ? 'Loved' : 'Love it'}${likers.length ? `<span class="likers">${likers.slice(0, 3).map(id => `<img src="${esc(who(id).avatarUrl)}" alt="${esc(firstName(id))}">`).join('')}</span>` : ''}</button>
       ${editable && p.kind !== 'note' ? `<button class="btn btn-sm ${p.visited ? 'on' : ''}" type="button" id="stampBtn">${icon('stamp')}${p.visited ? BOOK().done : "We've been here"}</button>` : ''}
       ${editable && p.status === 'maybe' && p.kind !== 'note' && today() >= TRIP.start && today() <= TRIP.end ? `<button class="btn btn-sm" type="button" id="todayBtn">${icon('today')}Plan it for today</button>` : ''}
       ${hasLoc(p) ? `<a class="btn btn-sm" href="${esc(gmaps(p))}" target="_blank" rel="noopener">${icon('map')}Google Maps</a>` : ''}
+      ${editable && p.kind !== 'note' ? `<button class="btn btn-sm" type="button" id="addArt">${icon('brush')}Add artwork</button>` : ''}
       ${canTix && !hasWallet && !tix.length ? `<button class="btn btn-sm" type="button" id="addTicket">${icon('ticket')}Add ticket</button>` : ''}
       ${p.links.map(l => `<a class="btn btn-sm" href="${esc(l.url)}" target="_blank" rel="noopener">${icon('link')}${esc(l.label)}</a>`).join('')}
       ${sample && hasLoc(p) && editable ? `<button class="btn btn-sm" type="button" id="ideasBtn">${icon('spark')}Ideas nearby</button>` : ''}
@@ -2166,6 +2171,8 @@ $('#card').addEventListener('click', async e => {
   const cp = t.closest('[data-copy]'); if (cp) { const v = cp.dataset.copy; try { await navigator.clipboard.writeText(v); toast('Copied'); } catch (er) { const r = document.createRange(); r.selectNodeContents(cp); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast('Selected. Copy it from the menu.'); } return; }
   if (t.closest('#moveBtn')) { startPick(`Tap the map where ${p.name} should go`, ll => patch('places', p.id, { lat: +ll[1].toFixed(5), lng: +ll[0].toFixed(5) }, 'moved')); return; }
   if (t.closest('#addPhoto')) { photoTarget = p.id; ticketMode = false; $('#photoInput').accept = 'image/*'; $('#photoInput').click(); return; }
+  if (t.closest('#addArt')) { openArtDialog({ placeId: p.id }); return; }
+  const ar = t.closest('[data-art]'); if (ar) { const list = artsOf(p).map(f => ({ pid: p.id, key: f.key })); openArtView(list, list.findIndex(x => x.key === ar.dataset.art)); return; }
   if (t.closest('#addTicket')) { photoTarget = p.id; ticketMode = true; $('#photoInput').accept = 'image/*,application/pdf'; $('#photoInput').click(); return; }
   const tx = t.closest('[data-tix]'); if (tx) { openTicket(p, +tx.dataset.tix); return; }
   const ph = t.closest('[data-ph]'); if (ph) { openLightbox(p.id, +ph.dataset.ph); return; }
@@ -2339,7 +2346,7 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (e.target === MQ.el) return; // the search bar handles its own Escape
   if (!$('#show').hidden) { closeShow(); return; }
-  if (!$('#lightbox').hidden) { closeLightbox(); return; }
+  if (!$('#lightbox').hidden) { if (AV) closeArtView(); else closeLightbox(); return; }
   if (!F.scrim.hidden) { if (!F.sugg.hidden) F.sugg.hidden = true; else closeDialog(); return; }
   if (S.picking) { cancelPick(); return; }
   if (popEl) { closePop(); return; }
@@ -2424,20 +2431,23 @@ MQ.box.addEventListener('click', e => e.stopPropagation());
 /* ---------- photos and tickets ---------- */
 let photoTarget = null, ticketMode = false;
 // keep one picture on a place: a photo, or a ticket (t) that opens full screen on white
-async function storePhoto(id, blob, tk) {
+// extra: more fields for the record, such as an artwork's { w: 1, title, medium, drawn }
+async function storePhoto(id, blob, tk, extra) {
   const useAssets = assets && S.mode === 'shared';
-  const key = (tk ? 't' : 'f') + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const art = !!(extra && extra.w);
+  const key = (tk ? 't' : art ? 'w' : 'f') + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   let rec;
   if (useAssets) { const r = await assets.upload(blob); rec = { a: r.id, by: S.meId, at: Date.now() }; }
   else {
-    const small = S.mode === 'local' ? blob : await shrink(blob, tk ? 1200 : 720, tk ? 0.85 : 0.72);
+    const small = S.mode === 'local' ? blob : await shrink(blob, tk || art ? 1200 : 720, tk || art ? 0.85 : 0.72);
     const data = await blobToData(small); const pid = 'ph' + key;
     if (S.mode === 'local') await idb.set(pid, { data, place: id });
     else await enqueue('photos/' + pid, () => db.doc('photos/' + pid).set({ data, place: id, by: S.meId }));
     S.photos.set(pid, { data, place: id }); rec = { d: pid, by: S.meId || 'local', at: Date.now() };
   }
   if (tk) rec.t = 1;
-  return patch('places', id, { photos: { [key]: rec } }, tk ? 'added a ticket to' : 'added a photo to');
+  if (extra) Object.assign(rec, extra);
+  return patch('places', id, { photos: { [key]: rec } }, tk ? 'added a ticket to' : art ? 'added an artwork to' : 'added a photo to');
 }
 $('#photoInput').addEventListener('change', async e => {
   const tk = ticketMode; ticketMode = false;
@@ -2582,7 +2592,7 @@ function renderLightbox() {
   const p = S.places.get(LB && LB.id); const box = $('#lightbox');
   const list = picsOf(p);
   if (!p || !list.length) { closeLightbox(); return; }
-  LB.i = (LB.i + list.length) % list.length; const f = list[LB.i];
+  LB.i = (LB.i + list.length) % list.length; const f = list[LB.i]; box.classList.remove('artbox');
   box.innerHTML = `<div class="lh"><b>${esc(p.name)} · ${LB.i + 1} of ${list.length} · ${esc(firstName(f.by))}</b>${canEdit() ? `<span id="lbConfirm" hidden>Remove it? <button class="btn btn-sm" type="button" id="lbYes">Remove</button></span><button class="btn btn-sm" type="button" id="lbDel">${icon('trash')}Remove</button>` : ''}<button class="btn btn-sm" type="button" id="lbX">${icon('x')}Close</button></div>
     <div class="stage"><img src="${esc(photoSrc(f))}" alt="Photo of ${esc(p.name)}"></div>
     <div class="lf">${list.length > 1 ? `<button class="btn" type="button" id="lbPrev">${icon('left')}Previous</button><button class="btn" type="button" id="lbNext">Next${icon('right')}</button>` : ''}</div>`;
@@ -2598,7 +2608,7 @@ function renderLightbox() {
   };
   $('#lbX').focus();
 }
-$('#lightbox').addEventListener('click', e => { if (e.target.classList.contains('stage')) closeLightbox(); });
+$('#lightbox').addEventListener('click', e => { if (e.target.classList.contains('stage')) { if (AV) closeArtView(); else closeLightbox(); } });
 
 /* ---------- tickets: full screen on white so scanners can read them ---------- */
 let TK = null;
@@ -2797,6 +2807,8 @@ async function addIdea(i) {
 
 /* ---------- play the trip ---------- */
 $('#playBtn').onclick = () => S.playing ? stopPlay() : playTrip();
+// show only the places with artworks, faded the rest; the button appears once an artwork is on the map
+$('#artBtn').onclick = () => { S.artOnly = !S.artOnly; renderPins(); toast(S.artOnly ? 'Showing places with artworks' : 'Showing every place'); };
 function setPlayBtn() { $('#playBtn').innerHTML = S.playing ? `${icon('stop')}<span class="btn-label">Stop</span>` : `${icon('play')}<span class="btn-label">Play the trip</span>`; $('#playBtn').classList.toggle('btn-primary', S.playing); }
 function stopPlay() { S.playing = false; S.playDay = null; setPlayBtn(); if (trainEl) { trainEl.remove(); trainEl = null; } renderDays(); }
 async function playTrip() {
@@ -3164,6 +3176,185 @@ $('#pbody').addEventListener('click', e => {
   if (e.target.closest('[data-gmimport]')) openListImport(null);
 });
 
+/* ---------- artworks: drawings and paintings made on the trip, pinned where they were made ----------
+   An artwork is a picture on a place, like a photo, marked w: 1, with an optional title and medium and the day it was
+   added (drawn). It is kept at a higher resolution than a photo so linework holds up in print. "Add artwork" works with
+   no signal: the phone's GPS needs none. Near a trip place (within NEAR_M metres) it goes on that place; otherwise it
+   makes a new "Craft & art" spot where you are, or on a place you choose, or on a spot you tap on the map. */
+const artsOf = p => p ? p.photos.filter(f => f.w) : [];
+const MEDIA = ['Pencil', 'Ink', 'Watercolour', 'Gouache', 'Pastel', 'Charcoal', 'Marker', 'Oil', 'Digital'];
+const NEAR_M = 250;
+// every artwork on the trip, in the order it was made
+function allArts() {
+  const out = []; for (const p of S.places.values()) for (const f of artsOf(p)) out.push({ p, f });
+  return out.sort((a, b) => (a.f.drawn || '').localeCompare(b.f.drawn || '') || a.f.at - b.f.at);
+}
+const artLabel = (p, f) => f.title || p.name;
+const artPlaceLine = (p, f) => f.title && f.title !== p.name ? p.name : '';   // where it was made, unless the spot is named after it
+const ART_MAX = () => S.mode === 'shared' && !assets ? [1200, 0.8] : [2048, 0.88];
+
+let AD = null;   // the add artwork dialog: { placeId, file, url, here, where, locating }
+function openArtDialog(opts = {}) {
+  if (!canEdit()) return;
+  closeArtDialog(); closePop();
+  AD = { placeId: opts.placeId || '', file: null, url: '', here: null, where: '', locating: false };
+  const el = document.createElement('div'); el.className = 'scrim'; el.id = 'artScrim';
+  el.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="artH" style="width:min(480px,100%)">
+    <div class="dlg-h"><h2 id="artH">Add an artwork</h2><button class="iconbtn" type="button" data-ax aria-label="Close">${icon('x')}</button></div>
+    <div class="dlg-b">
+      <button class="artpick" type="button" data-apick><span class="artprev" id="artPrev">${icon('camera')}</span><span><b>Take a photo of it, or choose one</b><small id="artPickSub">Lay the page flat in good light. A scan works too.</small></span></button>
+      ${AD.placeId ? `<p class="gm-p">It goes on <b>${esc((S.places.get(AD.placeId) || {}).name || 'this place')}</b>.</p>` : `<div class="field"><span class="flabel" id="artWhereL">Where you made it</span><div class="artwhere" role="radiogroup" aria-labelledby="artWhereL" id="artWhere"></div><small class="hint" id="artLoc"></small>
+        <select class="input" id="artPlace" hidden aria-label="Choose a place">${itinerary().filter(p => p.kind !== 'note').map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div>`}
+      <div class="field"><label for="artTitle">Title</label><input class="input" id="artTitle" maxlength="80" placeholder="What did you draw?" autocomplete="off"></div>
+      <div class="field"><label for="artMedium">Made with</label><input class="input" id="artMedium" maxlength="40" list="artMedia" placeholder="Pencil, ink, watercolour…" autocomplete="off"><datalist id="artMedia">${MEDIA.map(m => `<option value="${m}"></option>`).join('')}</datalist></div>
+    </div>
+    <div class="dlg-f"><span class="spacer"></span><button class="btn" type="button" data-ax>Cancel</button><button class="btn btn-primary" type="button" data-asave disabled>${icon('brush')}Save artwork</button></div>
+  </div>`;
+  el.addEventListener('click', e => {
+    if (e.target === el || e.target.closest('[data-ax]')) { closeArtDialog(); return; }
+    if (e.target.closest('[data-apick]')) { $('#artInput').click(); return; }
+    const w = e.target.closest('[data-awhere]'); if (w) { AD.where = w.dataset.awhere; drawWhere(); return; }
+    if (e.target.closest('[data-asave]')) saveArt();
+  });
+  el.addEventListener('keydown', e => { if (e.key === 'Escape') closeArtDialog(); });
+  document.body.appendChild(el);
+  if (!AD.placeId) { drawWhere(); locateForArt(); }
+  $('[data-apick]', el).focus();
+}
+function closeArtDialog() { const el = $('#artScrim'); if (el) el.remove(); if (AD && AD.url) URL.revokeObjectURL(AD.url); AD = null; }
+// the nearest trip place to where you are, if it is close enough to be the same spot
+function nearestPlace(here) {
+  let best = null; for (const p of S.places.values()) { if (!hasLoc(p) || p.kind === 'note') continue; const d = km(here, p); if (!best || d < best[0]) best = [d, p]; }
+  return best && best[0] * 1000 <= NEAR_M ? best : null;
+}
+function drawWhere() {
+  const box = $('#artWhere'); if (!box || !AD) return;
+  const near = AD.here ? nearestPlace(AD.here) : null, hasPlaces = !!$('#artPlace') && $('#artPlace').options.length;
+  const opts = [];
+  if (near) opts.push(['near:' + near[1].id, `At ${near[1].name}`, `${Math.max(5, Math.round(near[0] * 1000 / 5) * 5)} m from you`]);
+  if (AD.here) opts.push(['here', 'A new spot where I am', 'Pinned where you are sitting']);
+  if (hasPlaces) opts.push(['place', 'One of our places', 'Choose it from the list']);
+  opts.push(['map', 'Pick the spot on the map', 'Tap the map after saving']);
+  if (!opts.some(o => o[0] === AD.where)) AD.where = opts[0][0];
+  box.innerHTML = opts.map(([k, t, s]) => `<button class="look artopt" type="button" role="radio" aria-checked="${k === AD.where}" data-awhere="${esc(k)}"><span><b>${esc(t)}</b><small>${esc(s)}</small></span></button>`).join('');
+  $('#artPlace').hidden = AD.where !== 'place';
+  const loc = $('#artLoc');
+  if (loc) loc.textContent = AD.locating ? 'Finding where you are. This works without signal, but can take a minute.' : AD.here ? '' : AD.noLoc || '';
+  syncArtSave();
+}
+function locateForArt() {
+  const fresh = hereNow(); if (fresh && Date.now() - fresh.at < 15e3) { AD.here = fresh; drawWhere(); return; }
+  if (!navigator.geolocation) { AD.noLoc = "This device can't share its location."; drawWhere(); return; }
+  AD.locating = true; drawWhere(); const mine = AD;
+  navigator.geolocation.getCurrentPosition(pos => {
+    if (AD !== mine) return;
+    AD.locating = false; AD.here = { lat: pos.coords.latitude, lng: pos.coords.longitude, at: Date.now() };
+    S.here = AD.here; try { drawHere(); } catch (e) {}
+    AD.where = ''; drawWhere();
+  }, err => {
+    if (AD !== mine) return;
+    AD.locating = false; AD.noLoc = err && err.code === 1 ? 'Location is off for Waymark, so choose a place or pick the spot on the map.' : "Couldn't find where you are. Choose a place or pick the spot on the map.";
+    drawWhere();
+  }, { enableHighAccuracy: true, timeout: 25000, maximumAge: 15000 });
+}
+function syncArtSave() { const b = $('#artScrim [data-asave]'); if (b) b.disabled = !AD || !AD.file || (!AD.placeId && AD.locating && !AD.where); }
+$('#artInput').addEventListener('change', e => {
+  const f = [...e.target.files].find(x => x.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic)$/i.test(x.name)); e.target.value = '';
+  if (!f || !AD) return;
+  if (AD.url) URL.revokeObjectURL(AD.url);
+  AD.file = f; AD.url = URL.createObjectURL(f);
+  $('#artPrev').innerHTML = `<img src="${AD.url}" alt="The artwork you chose">`;
+  $('#artPickSub').textContent = 'Tap to choose a different picture';
+  syncArtSave();
+});
+// a new "Craft & art" spot for an artwork made away from the trip's places
+async function artSpot(ll, title) {
+  const id = newId(), t = today();
+  const ok = await put('places', id, { name: title || 'Drawn here', kind: 'craft', status: 'planned', start: t >= TRIP.start && t <= TRIP.end ? t : '', lat: +ll.lat.toFixed(5), lng: +ll.lng.toFixed(5),
+    notes: '', links: [], by: S.meId || 'local', created: Date.now(), likes: {}, photos: {} }, 'drew at');
+  return ok ? id : null;
+}
+async function storeArt(id, file, title, medium) {
+  const [max, q] = ART_MAX();
+  let blob; try { blob = await shrink(file, max, q); } catch (e) { blob = null; }
+  if (!blob) { toast(/heic/i.test(file.name) ? 'That picture is HEIC. Try a JPEG or PNG.' : "That picture couldn't be added. Try another one."); return false; }
+  try {
+    const ok = await storePhoto(id, blob, false, { w: 1, title, medium, drawn: today() });
+    if (ok) { const p = S.places.get(id); toast(`Artwork added${p ? ' to ' + p.name : ''}`); }
+    return ok;
+  } catch (e) { toast(e && e.code === 'quota_exceeded' ? 'No room for more. Delete a few photos first.' : "That picture couldn't be added. Try another one."); return false; }
+}
+async function saveArt() {
+  if (!AD || !AD.file) return;
+  const file = AD.file, title = $('#artTitle').value.trim().slice(0, 80), medium = $('#artMedium').value.trim().slice(0, 40);
+  let id = AD.placeId; const where = AD.where;
+  const btn = $('#artScrim [data-asave]'); btn.disabled = true; btn.classList.add('busy');
+  if (!id && where === 'map') {
+    closeArtDialog(); if (S.view !== 'map' && isPhone()) go('map');
+    startPick('Tap the map where you made it', async ll => { const nid = await artSpot({ lat: ll[1], lng: ll[0] }, title); if (nid && await storeArt(nid, file, title, medium)) select(nid); });
+    return;
+  }
+  if (!id) id = where.startsWith('near:') ? where.slice(5) : where === 'here' ? await artSpot(AD.here, title) : where === 'place' ? $('#artPlace').value : '';
+  if (!id || !S.places.get(id)) { btn.disabled = false; btn.classList.remove('busy'); return; }
+  const ok = await storeArt(id, file, title, medium);
+  if (!ok) { if (AD) { btn.disabled = false; btn.classList.remove('busy'); } return; }
+  const fromCard = AD.placeId; closeArtDialog();
+  if (!fromCard && S.tab === 'sketchbook') renderPanel();
+}
+
+/* full screen: one artwork at a time, with its title, where and when, and what it was made with */
+let AV = null;   // { list: [{pid, key}], i, editing }
+function openArtView(list, i) { AV = { list, i, editing: false }; renderArtView(); }
+function closeArtView() { const b = $('#lightbox'); b.hidden = true; b.classList.remove('artbox'); AV = null; }
+function renderArtView() {
+  if (!AV) return;
+  AV.list = AV.list.filter(x => { const p = S.places.get(x.pid); return p && artsOf(p).some(f => f.key === x.key); });
+  if (!AV.list.length) { closeArtView(); return; }
+  AV.i = (AV.i + AV.list.length) % AV.list.length;
+  const { pid, key } = AV.list[AV.i], p = S.places.get(pid), f = artsOf(p).find(x => x.key === key), box = $('#lightbox'), n = AV.list.length;
+  const when = f.drawn ? fmtDay(f.drawn) : '', bits = [artPlaceLine(p, f) ? `Drawn at ${p.name}` : '', f.medium, when, f.by ? `by ${firstName(f.by)}` : ''].filter(Boolean);
+  box.classList.add('artbox');
+  box.innerHTML = `<div class="lh"><b>${esc(artLabel(p, f))}${n > 1 ? ` · ${AV.i + 1} of ${n}` : ''}</b>${canEdit() ? `<button class="btn btn-sm" type="button" id="avEdit">${icon('edit')}Edit</button><span id="avConfirm" hidden>Remove it? <button class="btn btn-sm" type="button" id="avYes">Remove</button></span><button class="btn btn-sm" type="button" id="avDel">${icon('trash')}Remove</button>` : ''}<button class="btn btn-sm" type="button" id="avX" aria-label="Close">${icon('x')}</button></div>
+    <div class="stage"><img src="${esc(photoSrc(f))}" alt="${esc(artLabel(p, f))}"></div>
+    ${AV.editing ? `<form class="avedit" id="avForm"><input class="input" id="avTitle" maxlength="80" placeholder="Title" value="${esc(f.title)}" aria-label="Title"><input class="input" id="avMedium" maxlength="40" list="avMedia" placeholder="Made with" value="${esc(f.medium)}" aria-label="Made with"><datalist id="avMedia">${MEDIA.map(m => `<option value="${m}"></option>`).join('')}</datalist><button class="btn btn-sm" type="submit">Save</button></form>`
+      : `<div class="avcap">${esc(bits.join(' · '))}${p.id ? ` <button class="btn btn-sm" type="button" id="avPlace">${icon('pin')}Show the place</button>` : ''}</div>`}
+    <div class="lf">${n > 1 ? `<button class="btn" type="button" id="avPrev">${icon('left')}Previous</button><button class="btn" type="button" id="avNext">Next${icon('right')}</button>` : ''}</div>`;
+  box.hidden = false;
+  $('#avX').onclick = closeArtView;
+  if ($('#avPrev')) { $('#avPrev').onclick = () => { AV.i--; AV.editing = false; renderArtView(); }; $('#avNext').onclick = () => { AV.i++; AV.editing = false; renderArtView(); }; }
+  if ($('#avPlace')) $('#avPlace').onclick = () => { closeArtView(); if (isPhone()) go('map'); select(p.id); };
+  if ($('#avEdit')) $('#avEdit').onclick = () => { AV.editing = !AV.editing; renderArtView(); if (AV && AV.editing) $('#avTitle').focus(); };
+  if ($('#avForm')) $('#avForm').onsubmit = async e => {
+    e.preventDefault();
+    const title = $('#avTitle').value.trim().slice(0, 80), medium = $('#avMedium').value.trim().slice(0, 40);
+    if (await patch('places', p.id, { photos: { [f.key]: { title, medium } } }, 'edited an artwork on')) { AV.editing = false; renderArtView(); toast('Artwork updated'); }
+  };
+  if ($('#avDel')) $('#avDel').onclick = () => { $('#avConfirm').hidden = false; $('#avDel').hidden = true; };
+  if ($('#avYes')) $('#avYes').onclick = async () => {
+    await patch('places', p.id, { photos: { [f.key]: null } }, 'removed an artwork from');
+    if (f.d) { if (S.mode === 'local') { idb.del(f.d).catch(() => {}); S.photos.delete(f.d); } else enqueue('photos/' + f.d, () => db.doc('photos/' + f.d).delete()).catch(() => {}); }
+    if (f.a && assets) assets.delete(f.a).catch(() => {});
+    toast('Artwork removed'); renderArtView(); if (S.tab === 'sketchbook') renderPanel();
+  };
+  $('#avX').focus();
+}
+
+/* the Sketchbook: every artwork, grouped by the day it was made */
+function sketchbookHTML() {
+  const list = allArts(), days = new Map();
+  list.forEach((x, i) => { const d = x.f.drawn || ''; if (!days.has(d)) days.set(d, []); days.get(d).push([x, i]); });
+  const add = canEdit() ? `<div class="acts"><button class="btn btn-primary" type="button" data-art-add>${icon('brush')}Add an artwork</button></div>` : '';
+  if (!list.length) return viewHead('Sketchbook', 'Drawings and paintings from the trip') + `<div class="sec">${add}<div class="empty" style="padding:16px 0 0"><b>No artworks yet</b>When you sit down to draw or paint, tap Add an artwork. Take a photo of the page or choose a scan, and Waymark pins it where you made it, even with no signal.</div></div>`;
+  const dayLabel = d => { if (!d) return 'Undated'; const n = TRIP_DAYS.indexOf(d) + 1; return n ? `Day ${n} · ${fmtDay(d)}` : fmtDay(d); };
+  return viewHead('Sketchbook', `${list.length} artwork${list.length === 1 ? '' : 's'}`) + `<div class="sec">${add}</div>` +
+    [...days.entries()].map(([d, items]) => `<div class="sec"><span class="label">${esc(dayLabel(d))}</span><div class="sketchgrid">${items.map(([{ p, f }, i]) => `<button class="sketch" type="button" data-artopen="${i}"><span class="frame"><img src="${esc(photoSrc(f))}" alt="" loading="lazy" decoding="async"></span><span class="sk-t">${esc(artLabel(p, f))}</span><span class="sk-s">${esc([artPlaceLine(p, f), f.medium].filter(Boolean).join(' · ') || KINDS[p.kind].label)}</span></button>`).join('')}</div></div>`).join('') +
+    (PWA ? `<div class="sec"><span class="label">Keep it</span><div class="acts"><button class="btn" type="button" data-keepsake="sketch">${icon('doc')}Make a sketchbook</button></div><div class="fine">A printed book of your artworks only: a cover with your route, then each artwork on its own page with its title, where you made it and when. Sized for a 20 × 15 cm landscape book.</div></div>` : '');
+}
+$('#pbody').addEventListener('click', e => {
+  if (e.target.closest('[data-art-add]')) { openArtDialog(); return; }
+  const o = e.target.closest('[data-artopen]'); if (o) { openArtView(allArts().map(x => ({ pid: x.p.id, key: x.f.key })), +o.dataset.artopen); }
+});
+
 /* ---------- keepsake book: the trip as pages ready for a photo book printer ----------
    Made on the device, with no internet. Every page is drawn on a canvas, on white paper with Waymark's daytime colours, at 4:3
    landscape, 2400 x 1800 px, which is a 20 x 15 cm page at 300 dpi (Popsa's medium landscape book, and a clean fit
@@ -3266,11 +3457,12 @@ const kpDates = () => `${parseD(TRIP.start).toLocaleDateString('en-AU', { day: '
 const kpNum = (ctx, n, x, y, s) => { ctx.fillStyle = KP.red; ctx.fillRect(x, y, s, s); ctx.fillStyle = '#fff'; kpFont(ctx, 800, s * 0.6); ctx.textAlign = 'center'; ctx.fillText(String(n), x + s / 2, y + s * 0.72); ctx.textAlign = 'left'; };
 const kpPlural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 // the cover: the title down the left, the route map running off the other three edges
+let kpEdition = 'all';   // 'all': photos and artworks; 'sketch': the sketchbook, artworks only
 async function kpCover() {
   const pg = kpPage(), { ctx } = pg, M = KP.M, LW = 450, tw = LW - M - 36, names = (S.settings.names || []).filter(Boolean), title = S.settings.title || COUNTRY().name;
   const stays = await kpMap(ctx, LW, -6, KP.W - LW + 6, KP.H + 12, 100);
   kpMark(ctx, M, M + 4, 70);
-  ctx.fillStyle = KP.ink2; kpFont(ctx, 800, 13); ctx.fillText('A  W A Y M A R K  K E E P S A K E', M, M + 96);
+  ctx.fillStyle = KP.ink2; kpFont(ctx, 800, 13); ctx.fillText(kpEdition === 'sketch' ? 'A  W A Y M A R K  S K E T C H B O O K' : 'A  W A Y M A R K  K E E P S A K E', M, M + 96);
   let fs = 76; for (; fs > 40; fs -= 4) { kpFont(ctx, 800, fs); if (title.split(/\s+/).every(w => ctx.measureText(w).width <= tw) && kpWrap(ctx, title, tw).length <= 3) break; }
   ctx.fillStyle = KP.ink; kpFont(ctx, 800, fs); let y = M + 116 + fs;
   for (const l of kpWrap(ctx, title, tw, 3)) { ctx.fillText(kpFit(ctx, l, tw), M - 2, y); y += fs * 1.04; }
@@ -3284,23 +3476,30 @@ async function kpCover() {
   await kpEmit(pg, 'cover');
 }
 // every page after the cover: one photo, whole and uncropped, with small text beside it saying when and where
+// every page after the cover: one photo or artwork, whole and uncropped, with small text beside it saying what, where and when
 async function kpPhotos() {
-  const pics = []; for (const p of itinerary()) for (const f of picsOf(p)) { const s = photoSrc(f); if (s && pics.length < KP.MAX) pics.push([p, s, f]); }
+  const pics = [];
+  for (const p of itinerary()) {
+    const list = kpEdition === 'sketch' ? artsOf(p) : [...picsOf(p), ...artsOf(p)].sort((a, b) => a.at - b.at);
+    for (const f of list) { const s = photoSrc(f); if (s && pics.length < KP.MAX) pics.push([p, s, f]); }
+  }
   const M = KP.M, TW = 210, gap = 30, bw = KP.W - M * 2 - TW - gap, bh = KP.H - M * 2; let n = 0;
   for (const [p, src, f] of pics) {
     const im = await kpImage(src); if (!im || !im.width || !im.height) continue;
     const pg = kpPage(), { ctx } = pg, a = im.width / im.height, wide = a >= bw / bh, dw = wide ? bw : bh * a, dh = wide ? bw / a : bh, dy = M + (bh - dh) / 2;
     try { ctx.drawImage(im, M, dy, dw, dh); } catch (e) {}
     ctx.strokeStyle = KP.ink; ctx.lineWidth = 2; ctx.strokeRect(M, dy, dw, dh);
-    const x = M + dw + gap, w = KP.W - M - x, day = p.start || p.visited || (f.at ? isoOf(new Date(f.at)) : ''), area = hasLoc(p) ? areaOf(p) : '';
-    const lines = []; ctx.fillStyle = KP.ink; kpFont(ctx, 800, 19); for (const l of kpWrap(ctx, p.name, w, 4)) lines.push([l, 800, 19, KP.ink, 25]);
+    const x = M + dw + gap, w = KP.W - M - x, day = (f.w && f.drawn) || p.start || p.visited || (f.at ? isoOf(new Date(f.at)) : ''), area = hasLoc(p) ? areaOf(p) : '';
+    const lines = []; ctx.fillStyle = KP.ink; kpFont(ctx, 800, 19); for (const l of kpWrap(ctx, f.w && f.title ? f.title : p.name, w, 4)) lines.push([l, 800, 19, KP.ink, 25]);
+    if (f.w && artPlaceLine(p, f)) for (const l of kpWrap(ctx, 'Drawn at ' + p.name, w, 2)) lines.push([l, 600, 15, KP.ink2, 22]);
     if (p.ja) lines.push([p.ja, 600, 15, KP.ink2, 24]);
+    if (f.w && f.medium) lines.push([f.medium, 600, 15, KP.ink2, 22]);
     if (area && area !== p.name && area !== 'Elsewhere') lines.push([area, 600, 15, KP.ink2, 22]);
     if (day) lines.push([parseD(day).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }), 600, 15, KP.ink2, 22]);
     let y = dy + dh - lines.reduce((t, l) => t + l[4], 0) - 14;
     ctx.fillStyle = KP.red; ctx.fillRect(x, y, 28, 5); y += 14;
     for (const [t, wt, px, col, lh] of lines) { y += lh; ctx.fillStyle = col; kpFont(ctx, wt, px); ctx.fillText(kpFit(ctx, t, w), x, y); }
-    await kpEmit(pg, 'photo'); n++;
+    await kpEmit(pg, f.w ? 'artwork' : 'photo'); n++;
   }
   return n;
 }
@@ -3338,7 +3537,8 @@ function kpZip(files) {
 }
 let kpBusy = false;
 // returns the page pictures (cover first), the PDF, and the counts the ready screen talks about
-async function makeKeepsake() {
+async function makeKeepsake(edition = 'all') {
+  kpEdition = edition === 'sketch' ? 'sketch' : 'all';
   if (kpBusy) return null; kpBusy = true; toast('Making your keepsake book…');
   try {
     try { if (document.fonts && document.fonts.load) await Promise.all([document.fonts.load(`800 40px "Plus Jakarta Sans"`), document.fonts.load(`700 40px "Plus Jakarta Sans"`), document.fonts.load(`600 40px "Plus Jakarta Sans"`)]); } catch (e) {}
@@ -3348,7 +3548,7 @@ async function makeKeepsake() {
     for (const p of all) p.bytes = new Uint8Array(await p.blob.arrayBuffer());
     const slug = (S.settings.title || 'trip').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'trip';
     const images = all.filter(p => !p.pad).map(p => ({ name: `${slug}-${p.name}.jpg`, bytes: p.bytes }));
-    return { blob: kpPdf(all, S.settings.title || 'Our trip'), images, pages, photos, slug };
+    return { blob: kpPdf(all, (S.settings.title || 'Our trip') + (kpEdition === 'sketch' ? ' sketchbook' : '')), images, pages, photos, slug: kpEdition === 'sketch' ? slug + '-sketchbook' : slug, edition: kpEdition };
   } finally { kpBusy = false; kpOut = null; }
 }
 function kpDownload(blob, name) {
@@ -3357,18 +3557,19 @@ function kpDownload(blob, name) {
 }
 // Making the book takes a few seconds, and a phone only lets a tap open the share sheet straight away,
 // so the finished book waits behind its own buttons.
-async function saveKeepsake() {
+async function saveKeepsake(edition = 'all') {
   if (kpBusy) return;
-  let r = null; try { r = await makeKeepsake(); } catch (e) { r = null; }
+  if (edition === 'sketch' && !allArts().length) { toast('Add an artwork first. The sketchbook is made from them.'); return; }
+  let r = null; try { r = await makeKeepsake(edition); } catch (e) { r = null; }
   if (!r) { toast("The keepsake book couldn't be made. Try again."); return; }
-  if (!r.photos) { toast('Add photos to your places first. The book is made from them.'); return; }
-  const title = S.settings.title || 'Our trip', pdf = new File([r.blob], `${r.slug}-keepsake.pdf`, { type: 'application/pdf' });
+  if (!r.photos) { toast(r.edition === 'sketch' ? 'Add an artwork first. The sketchbook is made from them.' : 'Add photos or artworks to your places first. The book is made from them.'); return; }
+  const sk = r.edition === 'sketch', title = (S.settings.title || 'Our trip') + (sk ? ' sketchbook' : ''), pdf = new File([r.blob], `${r.slug}${sk ? '' : '-keepsake'}.pdf`, { type: 'application/pdf' });
   const pics = r.images.map(f => new File([f.bytes], f.name, { type: 'image/jpeg' })), more = Math.max(0, KP.MIN - r.pages);
   const old = $('#kpScrim'); if (old) old.remove();
   const el = document.createElement('div'); el.className = 'scrim'; el.id = 'kpScrim';
-  el.innerHTML = `<div class="dlg" role="dialog" aria-label="Keepsake book" style="width:min(460px,100%)"><div class="dlg-h"><h2>Your keepsake book is ready</h2><button class="iconbtn" type="button" data-kx aria-label="Close">${icon('x')}</button></div>
-    <div class="dlg-b"><p class="gm-p"><b>${esc(title)}</b>: a cover and ${r.pages} photo page${r.pages === 1 ? '' : 's'}, each with its place and date, sized for a 20 × 15 cm landscape photo book. Made on this device and not sent anywhere.</p>
-    <ol class="kp-steps"><li>Tap <b>Save the pages</b>, then ${ANDROID ? 'choose <b>Photos</b> or <b>Files</b> to keep them' : `<b>Save ${pics.length} Images</b>`}.</li><li>In Popsa, or any photo book app, start a landscape book and pick those pictures from your photos.</li><li>Give each one a full page of its own, in the order of the small number at the foot of the page. The first picture is the cover.</li>${more ? `<li>Most books need ${KP.MIN} pages. Add ${more} more photo${more === 1 ? '' : 's'} to your places in Waymark and make the book again, or add them in the photo book app.</li>` : ''}</ol>
+  el.innerHTML = `<div class="dlg" role="dialog" aria-label="Keepsake book" style="width:min(460px,100%)"><div class="dlg-h"><h2>Your ${sk ? 'sketchbook' : 'keepsake book'} is ready</h2><button class="iconbtn" type="button" data-kx aria-label="Close">${icon('x')}</button></div>
+    <div class="dlg-b"><p class="gm-p"><b>${esc(title)}</b>: a cover and ${r.pages} ${sk ? 'artwork' : 'photo'} page${r.pages === 1 ? '' : 's'}, each with ${sk ? 'its title, where you made it and when' : 'its place and date'}, sized for a 20 × 15 cm landscape photo book. Made on this device and not sent anywhere.</p>
+    <ol class="kp-steps"><li>Tap <b>Save the pages</b>, then ${ANDROID ? 'choose <b>Photos</b> or <b>Files</b> to keep them' : `<b>Save ${pics.length} Images</b>`}.</li><li>In Popsa, or any photo book app, start a landscape book and pick those pictures from your photos.</li><li>Give each one a full page of its own, in the order of the small number at the foot of the page. The first picture is the cover.</li>${more ? `<li>Most books need ${KP.MIN} pages. Add ${more} more ${sk ? 'artwork' : 'photo'}${more === 1 ? '' : 's'} in Waymark and make the book again, or add pages in the photo book app.</li>` : ''}</ol>
     <p class="fine">Using a printer that takes a finished file, such as Blurb or Mixam? Save the PDF.</p></div>
     <div class="dlg-f"><button class="btn btn-primary" type="button" data-ki>${icon('upload')}Save the pages</button><button class="btn" type="button" data-ks>${icon('doc')}Save the PDF</button></div></div>`;
   el.addEventListener('click', async e => {
@@ -3382,7 +3583,7 @@ async function saveKeepsake() {
   });
   document.body.appendChild(el);
 }
-$('#pbody').addEventListener('click', e => { if (e.target.closest('[data-keepsake]')) saveKeepsake(); });
+$('#pbody').addEventListener('click', e => { const k = e.target.closest('[data-keepsake]'); if (k) saveKeepsake(k.dataset.keepsake || 'all'); });
 
 /* ---------- boot: offline phone app ---------- */
 addEventListener('resize', () => { renderNav(); if (!isPhone() && S.tab === 'more') { S.tab = 'today'; renderPanel(); } });
