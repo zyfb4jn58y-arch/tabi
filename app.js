@@ -3730,7 +3730,7 @@ async function exportTrip() {
   for (const p of S.places.values()) for (const f of p.photos) if (f.d && S.photos.get(f.d)) photos[f.d] = S.photos.get(f.d).data;
   const st = local.settings || {};
   const data = { format: 'tabi-trip', version: 1, exportedAt: Date.now(), from: st.me || '',
-    settings: { title: st.title, start: st.start, end: st.end, rate: st.rate, budget: st.budget, names: st.names, country: st.country || 'JP', home: st.home || 'AUD', at: st.at || 0, tid: st.tid, journey: st.journey }, places: local.places, spend: local.spend, deleted: local.deleted, photos };
+    settings: { title: st.title, start: st.start, end: st.end, rate: st.rate, budget: st.budget, names: st.names, country: st.country || 'JP', home: st.home || 'AUD', at: st.at || 0, tid: st.tid, journey: st.journey, type: st.type === 'tour' ? 'tour' : undefined }, places: local.places, spend: local.spend, deleted: local.deleted, photos };
   const name = `${(st.title || 'trip').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'trip'}-${today()}.json`;
   const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
   try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: st.title || 'Our trip' }); return; } }
@@ -3750,13 +3750,16 @@ async function importTrip(data) {
   if (!ls.start && isIso(st.start) && isIso(st.end)) { ls.start = st.start; ls.end = st.end; }
   if (!ls.title && typeof st.title === 'string') ls.title = st.title.slice(0, 60);
   if (!ls.names && Array.isArray(st.names)) ls.names = st.names.slice(0, 2).map(x => String(x || '').slice(0, 24));
+  // a band tour opens as a band tour on every phone, with the whole band, so Spend works out the same amounts everywhere
+  if (st.type === 'tour' && ls.type !== 'tour') { ls.type = 'tour'; if (Array.isArray(st.names)) ls.names = bandNames(st.names); }
   if (!ls.rate && typeof st.rate === 'number') ls.rate = st.rate;
   if (!ls.budget && typeof st.budget === 'number') ls.budget = st.budget;
   // settings changed more recently on the other phone replace this phone's: dates, names, rate and budget
   if (typeof st.at === 'number' && st.at > (ls.at || 0) && (st.country || 'JP') === (ls.country || 'JP')) {
     if (isIso(st.start) && isIso(st.end) && st.end > st.start) { ls.start = st.start; ls.end = st.end; }
     if (typeof st.title === 'string' && st.title.trim()) ls.title = st.title.slice(0, 60);
-    if (Array.isArray(st.names) && st.names.length === 2) ls.names = st.names.map(x => String(x || '').slice(0, 24));
+    if (Array.isArray(st.names) && ls.type === 'tour') ls.names = bandNames(st.names);
+    else if (Array.isArray(st.names) && st.names.length === 2) ls.names = st.names.map(x => String(x || '').slice(0, 24));
     if ((st.home || 'AUD') === (ls.home || 'AUD') && typeof st.rate === 'number' && st.rate > 0) ls.rate = st.rate;
     if (typeof st.budget === 'number' && st.budget >= 0) ls.budget = st.budget;
     ls.at = st.at;
