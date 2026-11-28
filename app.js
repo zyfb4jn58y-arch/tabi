@@ -869,8 +869,17 @@ const KINDS = {
   craft: { label: 'Craft & art', color: 'blue', shape: 'half' },
   food: { label: 'Eat & drink', color: 'yellow', shape: 'tri' },
   walk: { label: 'Walk', color: 'ink', shape: 'quarter' },
-  note: { label: 'Note', color: 'ink', shape: 'note' }
+  note: { label: 'Note', color: 'ink', shape: 'note' },
+  gig: { label: 'Gig', color: 'red', shape: 'diamond' }   // band tours only (see kindsNow)
 };
+/* ---------- trip types: a holiday for two (the default) or a band tour, with up to ten in the band and gigs on the map ---------- */
+const TOUR = () => S.settings.type === 'tour', BAND_MAX = 10;
+const kindsNow = () => TOUR() ? [['gig', KINDS.gig], ...Object.entries(KINDS).filter(([k]) => k !== 'gig')] : Object.entries(KINDS).filter(([k]) => k !== 'gig');
+const forAll = () => TOUR() ? 'for the band' : 'for both';   // who a shared price is for
+function bandNames(nm) {   // up to ten names; a gap in the middle keeps its place so spending stays with the right person
+  const a = (Array.isArray(nm) ? nm : []).slice(0, BAND_MAX).map(x => str(x).trim().slice(0, 24)); while (a.length && !a[a.length - 1]) a.pop();
+  const out = a.map((x, i) => x || `Member ${i + 1}`); while (out.length < 2) out.push(out.length ? 'Bandmate' : 'Me'); return out;
+}
 const KC = { red: 'var(--red)', blue: 'var(--blue)', yellow: 'var(--yellow)', ink: 'var(--ink)' };
 const statusLabel = p => p.status === 'booked' ? 'Booked' : p.status === 'maybe' ? 'Maybe' : (p.kind === 'stay' ? 'Shortlist' : 'Planned');
 function glyph(kind, { status = 'planned', n = null, cls = 'g' } = {}) {
@@ -888,6 +897,7 @@ function glyph(kind, { status = 'planned', n = null, cls = 'g' } = {}) {
     case 'half': s = `<path d="M1.5 18.5a10.5 10.5 0 0 1 21 0z"${st}/>`; break;
     case 'quarter': s = `<path d="M3 21V3a18 18 0 0 1 18 18z"${st}/>`; break;
     case 'bar': s = `<rect x="1" y="8" width="22" height="8"${st}/>`; break;
+    case 'diamond': s = `<path d="M12 1.2 22.8 12 12 22.8 1.2 12z"${st}/>`; break;
     default: s = `<rect x="3" y="3" width="18" height="18" class="g-paper g-sink" stroke-width="2"/><rect x="13" y="3" width="8" height="8" class="g-yellow"/>`;
   }
   const num = n != null ? `<text x="12" y="16.3" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-weight="800" font-size="${n > 9 ? 10 : 12}" fill="${hollow ? 'var(--red-ink)' : 'var(--on-red)'}">${n}</text>` : '';
@@ -959,7 +969,7 @@ const PHRASES_NOW = () => COUNTRY().phrases;
 /* ---------- state ---------- */
 const S = {
   mode: 'loading', places: new Map(), spend: new Map(), photos: new Map(), rawSettings: {},
-  settings: { rate: 113, budget: 0, names: ['Me', 'Partner'], title: 'Our trip', start: '', end: '', country: 'JP', home: 'AUD' },
+  settings: { rate: 113, budget: 0, names: ['Me', 'Partner'], title: 'Our trip', start: '', end: '', country: 'JP', home: 'AUD', type: '' },
   sel: null, tab: 'today', view: 'map', filter: 'week', day: null, cur: 'jpy', here: null,
   meId: null, me: null, canWrite: true, profiles: {}, peers: [], follow: null,
   ideas: null, picking: null, playing: false, playDay: null, ready: false, xpend: null
@@ -967,7 +977,7 @@ const S = {
 let db = null, room = null, user = null, assets = null, sample = null;
 const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem('tabi.' + k); localStorage.setItem('tabi.' + k, v); } catch (e) { return null; } };
 S.cur = pref('cur') === 'aud' ? 'aud' : 'jpy';
-{ const f = pref('filter'); S.filter = ['week', 'all', 'stay', 'move', 'see', 'craft', 'food', 'walk'].includes(f) ? f : 'week'; }
+{ const f = pref('filter'); S.filter = ['week', 'all', 'gig', 'stay', 'move', 'see', 'craft', 'food', 'walk'].includes(f) ? f : 'week'; }
 { const t = pref('tab'); S.tab = ['today', 'plan', 'stays', 'spend', 'notes', 'stamps', 'phrases'].includes(t) ? t : 'today'; }
 let railOn = pref('rail') !== 'off';
 
@@ -1009,13 +1019,15 @@ function norm(id, d) {
     lat: numv(d.lat), lng: numv(d.lng), price: numv(d.price), priceNote: str(d.priceNote), links, notes: str(d.notes),
     conf: str(d.conf).slice(0, 60), checkin: hhmm(d.checkin), checkout: hhmm(d.checkout), address: str(d.address).slice(0, 200), addressJa: str(d.addressJa).slice(0, 200), phone: str(d.phone).slice(0, 40),
     todo: d.todo === true, done: d.done === true,
+    loadIn: hhmm(d.loadIn), sound: hhmm(d.sound), doors: hhmm(d.doors), curfew: hhmm(d.curfew), contact: str(d.contact).slice(0, 80), setlist: str(d.setlist).slice(0, 3000),   // a gig's day
     photos, likes, visited: isIso(d.visited) ? d.visited : '', by: str(d.by), created: numv(d.created) || 0,
     last: d.last && typeof d.last === 'object' ? { by: str(d.last.by), at: numv(d.last.at) || 0, what: str(d.last.what) } : null
   };
 }
 function normSpend(id, d) {
   d = d || {};
-  return { id, amount: numv(d.amount) > 0 ? roundL(d.amount) : 0, cat: CATS[d.cat] ? d.cat : 'other', payer: d.payer === 1 ? 1 : 0,
+  const split = Array.isArray(d.split) ? [...new Set(d.split.filter(i => Number.isInteger(i) && i >= 0 && i < BAND_MAX))].sort((a, b) => a - b) : [];
+  return { id, amount: numv(d.amount) > 0 ? roundL(d.amount) : 0, cat: CATS[d.cat] ? d.cat : 'other', payer: Number.isInteger(d.payer) && d.payer > 0 && d.payer < BAND_MAX ? d.payer : 0, split,
     date: isIso(d.date) ? d.date : today(), note: str(d.note).slice(0, 120), by: str(d.by), at: numv(d.at) || 0 };
 }
 // Android phones use Chrome and their own share sheet, so a few instructions name them instead of Safari
@@ -1037,12 +1049,12 @@ function applyLook(look) {
 function applySettings(st) {
   st = st && typeof st === 'object' ? st : {}; const d = DEFAULTS || {};
   const nm = Array.isArray(st.names) ? st.names : [];
-  const country = COUNTRIES[st.country] ? st.country : d.country || 'JP', home = HOMES.includes(st.home) ? st.home : d.home || 'AUD';
+  const country = COUNTRIES[st.country] ? st.country : d.country || 'JP', home = HOMES.includes(st.home) ? st.home : d.home || 'AUD', tour = st.type === 'tour';
   S.settings = {
     country, home, cur: COUNTRIES[country].any ? (CUR[st.cur] ? st.cur : home) : '', look: LOOKS[st.look] ? st.look : 'ochre',
     rate: numv(st.rate) > 0 && st.rate < 1e6 ? st.rate : country === 'JP' ? d.rate || 113 : 0, budget: numv(st.budget) >= 0 && st.budget ? st.budget : d.budget || 0,
-    names: [str(nm[0]).trim() || (d.names && d.names[0]) || 'Me', str(nm[1]).trim() || (d.names && d.names[1]) || 'Partner'],
-    title: str(st.title).trim() || d.title || 'Our trip', start: isIso(st.start) ? st.start : d.start || '', end: isIso(st.end) ? st.end : d.end || ''
+    names: tour ? bandNames(nm) : [str(nm[0]).trim() || (d.names && d.names[0]) || 'Me', str(nm[1]).trim() || (d.names && d.names[1]) || 'Partner'], type: tour ? 'tour' : '',
+    title: str(st.title).trim() || d.title || (tour ? 'Our tour' : 'Our trip'), start: isIso(st.start) ? st.start : d.start || '', end: isIso(st.end) ? st.end : d.end || ''
   };
   if (COUNTRIES[country].any) COUNTRIES[country].cur = S.settings.cur;   // Somewhere else has no money of its own: the traveller picks it
   TRIP.country = S.settings.country; applyCountry(); applyLook(S.settings.look);
@@ -1082,6 +1094,7 @@ function nightState(n) {
 }
 function onDay(p, d) { if (!p.start) return false; if (p.kind === 'stay') return p.start <= d && d <= (p.end || addDays(p.start, 1)); return p.start === d; }
 const FILTER_KEYS = [['week', 'Next 7 days'], ['all', 'All'], ['stay', 'Stays'], ['move', 'Travel'], ['see', 'See'], ['craft', 'Craft'], ['food', 'Eat'], ['walk', 'Walk']];
+const filterKeys = () => TOUR() ? [FILTER_KEYS[0], FILTER_KEYS[1], ['gig', 'Gigs'], ...FILTER_KEYS.slice(2)] : FILTER_KEYS;
 const inWeek = p => { const t = today(), w = addDays(t, 7); if (!p.start || p.start > w) return false; return p.kind === 'stay' ? (p.end || addDays(p.start, 1)) > t : p.start >= t; };
 
 /* ---------- people ---------- */
@@ -1388,7 +1401,7 @@ function renderRoute() {
   if (todo.length) r.append('path').attr('class', 'todo').attr('d', ml(todo));
 }
 function renderLegend() {
-  $('#legend').innerHTML = ['stay', 'see', 'craft', 'food', 'walk', 'move'].map(k => `<span>${glyph(k, { status: 'booked' })}${esc(KINDS[k].label)}</span>`).join('');
+  $('#legend').innerHTML = [...(TOUR() ? ['gig'] : []), 'stay', 'see', 'craft', 'food', 'walk', 'move'].map(k => `<span>${glyph(k, { status: 'booked' })}${esc(KINDS[k].label)}</span>`).join('');
 }
 
 /* map clicks */
@@ -1413,7 +1426,7 @@ function openPop(ll, x, y, hit) {
   popEl = document.createElement('div'); popEl.className = 'pop'; popEl._ll = ll;
   const sub = hit ? [hit.ja && hit.ja !== hit.n ? hit.ja : '', hit.sub].filter(Boolean).map(esc).join(' · ') : near ? 'Near ' + esc(near) : `${ll[1].toFixed(3)}, ${ll[0].toFixed(3)}`;
   popEl.innerHTML = `<button class="pop-x" type="button" data-px aria-label="Close">${icon('x')}</button><h4>${hit ? esc(hit.n) : 'Drop a pin here'}</h4><p>${sub}</p>
-    ${edit ? `${hit ? '<span class="label">Add it as</span>' : ''}<div class="grid">${Object.entries(KINDS).map(([k, v]) => `<button class="btn" type="button" data-k="${k}">${glyph(k)}${esc(v.label)}</button>`).join('')}</div>` : ''}
+    ${edit ? `${hit ? '<span class="label">Add it as</span>' : ''}<div class="grid">${kindsNow().map(([k, v]) => `<button class="btn" type="button" data-k="${k}">${glyph(k)}${esc(v.label)}</button>`).join('')}</div>` : ''}
     ${hit ? `<a class="btn btn-sm gm" href="${esc(gmaps(hit.coords ? { kind: 'note', lat: ll[1], lng: ll[0] } : { name: hit.n, ja: hit.ja, lat: ll[1], lng: ll[0] }))}" target="_blank" rel="noopener">${icon('map')}Open in Google Maps</a>` : ''}`;
   mapEl.appendChild(popEl); placePop(x, y);
   if (hit) { spotEl = document.createElement('div'); spotEl.className = 'spot'; spotEl.innerHTML = '<i></i>'; spotEl._ll = ll; mapEl.appendChild(spotEl); place(spotEl, x, y); }
@@ -1766,7 +1779,7 @@ function dayItems(d) { return itinerary().filter(p => p.kind !== 'note' && p.sta
 function todayHTML() {
   const t = today(), dn = TRIP_DAYS.indexOf(t) + 1, tm = addDays(t, 1);
   const during = dn > 0;
-  const hero = `<div class="today-hero"><div><span class="label">${during ? `Day ${dn} of ${TRIP_DAYS.length}` : t < TRIP.start ? `Trip starts in ${diffDays(t, TRIP.start)} days` : 'Trip finished'}</span><div class="h-display" style="margin-top:6px">${esc(fmtLong(t))}</div></div>
+  const hero = `<div class="today-hero"><div><span class="label">${during ? `Day ${dn} of ${TRIP_DAYS.length}` : t < TRIP.start ? `${TOUR() ? 'Tour' : 'Trip'} starts in ${diffDays(t, TRIP.start)} days` : TOUR() ? 'Tour finished' : 'Trip finished'}</span><div class="h-display" style="margin-top:6px">${esc(fmtLong(t))}</div></div>
     <svg class="comp" viewBox="0 0 84 84" aria-hidden="true"><rect x="0" y="0" width="40" height="40" fill="var(--red)"/><circle cx="64" cy="20" r="20" fill="var(--blue)"/><path d="M0 84 20 44l20 40z" fill="var(--yellow)"/><rect x="44" y="44" width="40" height="40" fill="var(--ink)"/><text x="64" y="71" text-anchor="middle" font-family="Plus Jakarta Sans,sans-serif" font-weight="800" font-size="22" fill="var(--paper)">${during ? dn : '·'}</text></svg></div>`;
   // tonight
   const night = t < TRIP.end ? nightState(t) : null;
@@ -1798,7 +1811,7 @@ function todayHTML() {
   const todayList = dayItems(t), tmList = dayItems(tm);
   const spentToday = [...S.spend.values()].filter(x => x.date === t).reduce((s, x) => s + x.amount, 0);
   const b = S.settings.budget, pct = b ? Math.min(100, spentToday / b * 100) : 0;
-  return hero + `<div class="sec">${tonight}${next}</div>
+  return hero + `<div class="sec">${TOUR() ? gigTonightHTML(t) : ''}${tonight}${next}</div>
     <div class="sec"><div class="sec-h"><span class="label">Today's plan</span>${canEdit() ? `<button class="btn btn-sm btn-ghost" type="button" data-addday="${t}">${icon('plus')}Add</button>` : ''}</div>${tl(todayList) || '<div class="muted" style="font-size:14px">Nothing planned. Tap the map to add something, or keep the day free for drawing.</div>'}</div>
     ${tmList.length ? `<div class="sec"><span class="label">Tomorrow · ${esc(fmtDay(tm))}</span>${tl(tmList)}</div>` : ''}
     <div class="sec"><div class="sec-h"><span class="label">Spent today</span><button class="btn btn-sm btn-ghost" type="button" data-nav="spend">${icon('plus')}Add expense</button></div>
@@ -1807,16 +1820,27 @@ function todayHTML() {
     ${nearHTML()}
     <div class="sec"><span class="label">Quick</span><div class="quick">${canEdit() ? `<button class="btn" type="button" data-art-add>${icon('brush')}Add artwork</button>` : ''}<button class="btn" type="button" data-nav="phrases">${icon('chat')}${phrasesTitle()}</button><button class="btn" type="button" data-nav="spend">${icon(moneyIcon())}Convert</button><button class="btn" type="button" data-nav="map">${icon('mapnav')}Map</button></div></div>`;
 }
+// a band tour's show on Today: the venue, its times with the next one marked, and the ways to get there and reach them
+function gigTonightHTML(t) {
+  const g = itinerary().find(p => p.kind === 'gig' && p.status !== 'maybe' && p.start === t); if (!g) return '';
+  const now = nowMins(), times = GIG_TIMES.filter(([k]) => g[k]), nx = times.find(([k]) => minsOf(g[k]) >= now), songs = songsOf(g);
+  const tel = (/(\+?\d[\d\s()-]{6,}\d)/.exec(g.contact || '') || [])[1];
+  return `<div class="block red"><div class="sec-h"><span class="label">Tonight's gig</span>${nx ? `<span class="label" style="color:var(--red-ink)">${esc(nx[1])} ${esc(untilText(minsOf(g[nx[0]]) - now))}</span>` : ''}</div>
+    <div class="h-head" data-id="${esc(g.id)}" style="cursor:pointer">${esc(g.name)}</div>${g.address ? `<div style="font-size:13px">${esc(g.address)}</div>` : ''}
+    ${times.length ? `<div class="gigline">${times.map(([k, l]) => `<span class="${nx && nx[0] === k ? 'on' : ''}"><b class="num">${fmtTime(g[k])}</b>${l}</span>`).join('')}</div>` : ''}
+    <div class="acts">${hasLoc(g) ? `<a class="btn btn-sm" href="${esc(gmaps(g))}" target="_blank" rel="noopener">${icon('map')}Directions</a>` : ''}${tel ? `<a class="btn btn-sm" href="tel:${esc(tel.replace(/[^\d+]/g, ''))}">${icon('chat')}Call the venue</a>` : ''}${songs.length ? `<button class="btn btn-sm" type="button" data-id="${esc(g.id)}">${icon('note')}Setlist · ${songs.length}</button>` : ''}</div></div>`;
+}
 const gmaps = p => `https://www.google.com/maps/search/?api=1&query=${p.kind === 'note' || !p.name ? `${p.lat},${p.lng}` : encodeURIComponent(p.name + (p.ja ? ' ' + p.ja : ''))}`;
 
 /* plan */
 function planHTML() {
+  if (!TOUR() && S.filter === 'gig') S.filter = 'week';
   const cs = codes(); const all = itinerary().filter(p => p.kind !== 'note');
   const week = S.filter === 'week';
   const list = all.filter(p => S.filter === 'all' || (week ? inWeek(p) : p.kind === S.filter));
   const t = today();
-  let h = viewHead('Plan', `${S.places.size} places`) + `<div class="sec" style="border-bottom:0;padding-top:8px"><div class="filters">${FILTER_KEYS.map(([k, l]) => `<button class="fchip" type="button" data-filter="${k}" aria-pressed="${S.filter === k}">${KINDS[k] ? glyph(k) : ''}${l}</button>`).join('')}</div>${latelyHTML()}</div>`;
-  if (!S.places.size) return h + `<div class="empty"><b>Start your trip</b>Tap anywhere on the map to drop your first pin, or use Add a place.</div>`;
+  let h = viewHead('Plan', `${S.places.size} places`) + `<div class="sec" style="border-bottom:0;padding-top:8px"><div class="filters">${filterKeys().map(([k, l]) => `<button class="fchip" type="button" data-filter="${k}" aria-pressed="${S.filter === k}">${KINDS[k] ? glyph(k) : ''}${l}</button>`).join('')}</div>${latelyHTML()}</div>`;
+  if (!S.places.size) return h + (TOUR() ? `<div class="empty"><b>Start your tour</b>Add your first gig with Add a place, or tap the map where the venue is.</div>` : `<div class="empty"><b>Start your trip</b>Tap anywhere on the map to drop your first pin, or use Add a place.</div>`);
   const groups = new Map();
   if (week) for (let d = t; d <= addDays(t, 7); d = addDays(d, 1)) groups.set(d, []);
   for (const p of list) { const k = !p.start ? 'none' : week && p.start < t ? t : p.start; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); }
@@ -1852,7 +1876,7 @@ function staysHTML() {
   const B = sum(booked), Sh = sum(short);
   const t = today();
   let h = viewHead('Stays', `${NIGHTS.length} nights`) + `<div class="sec">${curBar()}
-    <div class="tiles"><div class="tile red"><span class="label">Booked</span><b>${booked.some(p => p.price != null) || !booked.length ? money(B) : 'Unpriced'}</b><span>${nn(booked)} nights</span></div><div class="tile"><span class="label">Shortlist</span><b>${money(Sh)}</b><span>${nn(short)} nights</span></div><div class="tile"><span class="label">Each</span><b>${money((B + Sh) / 2)}</b><span>if all goes ahead</span></div></div></div>`;
+    <div class="tiles"><div class="tile red"><span class="label">Booked</span><b>${booked.some(p => p.price != null) || !booked.length ? money(B) : 'Unpriced'}</b><span>${nn(booked)} nights</span></div><div class="tile"><span class="label">Shortlist</span><b>${money(Sh)}</b><span>${nn(short)} nights</span></div><div class="tile"><span class="label">Each</span><b>${money((B + Sh) / S.settings.names.length)}</b><span>if all goes ahead</span></div></div></div>`;
   const cells = NIGHTS.map(n => { const s = nightState(n); return `<i class="${s ? s.status : ''} ${n === t ? 'today' : ''}" title="${esc(fmtDay(n))}${s ? ' · ' + esc(s.name) : ' · nowhere yet'}"></i>`; }).join('');
   const gaps = []; let run = null;
   NIGHTS.forEach(n => { if (!nightState(n)) { if (run && addDays(run[1], 1) === n) run[1] = n; else { run = [n, n]; gaps.push(run); } } });
@@ -1878,6 +1902,7 @@ function balance() {
   const net0 = paid[0] - total / 2; return { paid, total, net0 };
 }
 function spendHTML() {
+  if (TOUR()) return bandSpendHTML();
   const t = today(), list = [...S.spend.values()].sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
   const { paid, total, net0 } = balance(), [n0, n1] = S.settings.names;
   const todaySum = list.filter(x => x.date === t).reduce((s, x) => s + x.amount, 0), b = S.settings.budget;
@@ -1908,6 +1933,54 @@ function spendHTML() {
     }
     h += `</div>`;
   } else h += `<div class="empty"><b>No spending yet</b>Add what you spend as you go. It's split evenly between you two and works out who owes who.</div>`;
+  return h;
+}
+
+/* a band tour's money: any of the band can pay, each cost is shared by whoever it was for, and the settle up says who pays who */
+const sharersOf = (x, n) => { const w = x.split.filter(i => i < n); return w.length ? w : [...Array(n).keys()]; };
+function bandBalance() {
+  const names = S.settings.names, n = names.length, paid = Array(n).fill(0), share = Array(n).fill(0); let total = 0;
+  for (const x of S.spend.values()) { const ws = sharersOf(x, n); paid[x.payer < n ? x.payer : 0] += x.amount; total += x.amount; for (const i of ws) share[i] += x.amount / ws.length; }
+  const net = paid.map((v, i) => v - share[i]), eps = 0.5 * 10 ** -CL().dec;
+  // whoever owes the most pays whoever is owed the most, until everyone is square: the fewest payments
+  const owe = net.map((v, i) => [i, v]).filter(a => a[1] < -eps).sort((a, b) => a[1] - b[1]), get = net.map((v, i) => [i, v]).filter(a => a[1] > eps).sort((a, b) => b[1] - a[1]);
+  const moves = []; let a = 0, b = 0;
+  while (a < owe.length && b < get.length) { const m = Math.min(-owe[a][1], get[b][1]); moves.push([owe[a][0], get[b][0], m]); owe[a][1] += m; get[b][1] -= m; if (owe[a][1] > -eps) a++; if (get[b][1] < eps) b++; }
+  return { paid, share, net, total, moves };
+}
+function bandSpendHTML() {
+  const t = today(), names = S.settings.names, n = names.length, list = [...S.spend.values()].sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
+  const { paid, share, total, moves } = bandBalance();
+  const todaySum = list.filter(x => x.date === t).reduce((s, x) => s + x.amount, 0), b = S.settings.budget;
+  const byCat = Object.keys(CATS).map(k => [k, list.filter(x => x.cat === k).reduce((s, x) => s + x.amount, 0)]).filter(c => c[1] > 0).sort((a, b) => b[1] - a[1]);
+  const max = Math.max(1, ...byCat.map(c => c[1]));
+  const sel = S.xpend || { cat: 'food', payer: 0 }, split = Array.isArray(sel.split) && sel.split.some(i => i < n) ? sel.split : [...Array(n).keys()];
+  let h = viewHead('Spend', `Shared by ${n} of you`) + `<div class="sec">${curBar()}
+    <div class="tiles"><div class="tile red"><span class="label">Spent so far</span><b>${money(total)}</b><span>${other(total)}</span></div><div class="tile"><span class="label">Each, on average</span><b>${money(total / n)}</b><span>${n} in the band</span></div><div class="tile"><span class="label">Today</span><b>${money(todaySum)}</b><span>${b ? 'of ' + money(b) : 'no budget set'}</span></div></div>
+    ${b ? `<div class="meter ${todaySum > b ? 'over' : ''}"><i style="width:${Math.min(100, todaySum / b * 100)}%"></i></div>` : ''}
+    <div class="block yellow"><span class="label">Settle up</span>${moves.length ? `<div class="owes">${moves.map(([i, j, m]) => `<div><span>${esc(names[i])} pays ${esc(names[j])}</span><span class="num">${money(m)}</span></div>`).join('')}</div>` : `<div class="h-head">Everyone's square</div>`}
+      ${total ? `<table class="shares"><thead><tr><th>Who</th><th>Paid</th><th>Their share</th></tr></thead><tbody>${names.map((nm, i) => `<tr><td>${esc(nm)}</td><td class="num">${money(paid[i])}</td><td class="num">${money(share[i])}</td></tr>`).join('')}</tbody></table>` : ''}
+      <div class="muted" style="font-size:12px">Each cost is shared by whoever it was for.</div></div></div>`;
+  if (canEdit()) h += `<div class="sec"><span class="label">Add an expense</span><form class="addx" id="addx" novalidate>
+      <div class="r"><input class="input num" id="xAmt" inputmode="decimal" autocomplete="off" placeholder="Amount" aria-label="Amount"><select class="input" id="xCur" aria-label="Currency"><option value="jpy">${esc(CL().pre.trim())}</option><option value="aud">${esc(CH().pre.trim())}</option></select></div>
+      <div class="cats-pick" role="radiogroup" aria-label="Category">${Object.entries(CATS).map(([k, c]) => `<label><input type="radio" name="xcat" value="${k}" ${sel.cat === k ? 'checked' : ''}>${glyph(c.kind)}${c.label}</label>`).join('')}</div>
+      <div class="payer" role="radiogroup" aria-label="Who paid"><span class="label" style="align-self:center;margin-right:4px">Paid by</span>${names.map((nm, i) => `<label><input type="radio" name="xpay" value="${i}" ${(sel.payer < n ? sel.payer : 0) === i ? 'checked' : ''}>${esc(nm)}</label>`).join('')}</div>
+      <div class="payer" role="group" aria-label="Who it was for"><span class="label" style="align-self:center;margin-right:4px">For</span>${names.map((nm, i) => `<label><input type="checkbox" name="xsplit" value="${i}" ${split.includes(i) ? 'checked' : ''}>${esc(nm)}</label>`).join('')}<button class="btn btn-sm btn-ghost" type="button" data-splitall>Everyone</button></div>
+      <div class="r"><input class="input" id="xNote" autocomplete="off" placeholder="What was it? (optional)" aria-label="Note"><input class="input" type="date" id="xDate" value="${t}" aria-label="Date"></div>
+      <button class="btn btn-primary" type="submit">${icon('plus')}Add expense</button></form></div>`;
+  if (byCat.length) h += `<div class="sec"><span class="label">By category</span><div class="cats">${byCat.map(([k, v]) => `<div class="cat"><span>${CATS[k].label}</span><span class="bar"><i style="width:${v / max * 100}%;background:${CATS[k].color}"></i></span><b>${money(v)}</b></div>`).join('')}</div></div>`;
+  h += `<div class="sec"><span class="label">Convert</span><div class="convert"><input class="input num" id="cvJ" inputmode="decimal" placeholder="${esc(CL().pre.trim())}" aria-label="${esc(CL().name)}"><span>=</span><input class="input num" id="cvA" inputmode="decimal" placeholder="${esc(CH().pre.trim())}" aria-label="${esc(CH().name)}"></div></div>`;
+  if (canEdit()) h += `<div class="sec"><span class="label">Settings</span><div class="field"><label for="sBudget">Daily budget for the band (${esc(CL().pre.trim())})</label><input class="input num" id="sBudget" inputmode="decimal" value="${b || ''}"></div><div class="muted" style="font-size:13px">Add or rename band members in Trip settings, under More.</div></div>`;
+  if (list.length) {
+    let cur = '';
+    h += `<div style="padding-bottom:12px">`;
+    for (const x of list) {
+      if (x.date !== cur) { cur = x.date; h += `<div class="xhead"><span>${fmtDay(cur)}</span><span>${money(list.filter(y => y.date === cur).reduce((s, y) => s + y.amount, 0))}</span></div>`; }
+      const ws = sharersOf(x, n), forWho = ws.length === n ? 'for everyone' : ws.length <= 3 ? 'for ' + ws.map(i => names[i]).join(', ').replace(/, ([^,]*)$/, ' and $1') : `for ${ws.length} of you`;
+      h += `<div class="xrow">${glyph(CATS[x.cat].kind)}<span class="xn">${esc(x.note || CATS[x.cat].label)}<small>${esc(CATS[x.cat].label)} · ${esc(names[x.payer < n ? x.payer : 0])} paid ${esc(forWho)}</small></span><span class="xa">${money(x.amount)}</span>${canEdit() ? `<button class="x" type="button" data-delx="${esc(x.id)}" aria-label="Delete expense">${icon('x')}</button>` : ''}</div>`;
+    }
+    h += `</div>`;
+  } else h += `<div class="empty"><b>No spending yet</b>Add what the band spends as you go: fuel, rooms, food. Each cost is shared by whoever it was for, and the settle up works out who pays who.</div>`;
   return h;
 }
 
@@ -1968,6 +2041,7 @@ $('#pbody').addEventListener('click', async e => {
     else { dx.dataset.armed = '1'; dx.innerHTML = '<span style="font:700 12px var(--font);color:var(--red-ink)">Delete?</span>'; setTimeout(() => { if (dx.isConnected) { delete dx.dataset.armed; dx.innerHTML = icon('x'); } }, 3000); }
     return;
   }
+  if (t.closest('[data-splitall]')) { const all = $$('input[name="xsplit"]'), on = all.some(i => !i.checked); all.forEach(i => i.checked = on); return; }
   const act = t.closest('[data-act]'); if (act && PWA) { if (act.dataset.act === 'share') exportTrip(); if (act.dataset.act === 'settings') openSettings(false); if (act.dataset.act === 'trips') openTrips(); return; }
   if (t.closest('#qnPin')) { quickNote(true); return; }
   if (t.closest('[data-nav]')) return;
@@ -1983,8 +2057,10 @@ $('#pbody').addEventListener('submit', async e => {
     if ($('#xCur').value === 'aud' && !(S.settings.rate > 0)) { toast('Set the exchange rate first, under Stays or Spend.'); return; }
     const amount = roundL($('#xCur').value === 'aud' ? raw * S.settings.rate : raw);
     const cat = ($('input[name="xcat"]:checked') || {}).value || 'other', payer = +(($('input[name="xpay"]:checked') || {}).value || 0);
-    S.xpend = { cat, payer };
-    const ok = await put('spend', newId('x'), { amount, cat, payer, date: isIso($('#xDate').value) ? $('#xDate').value : today(), note: $('#xNote').value.trim().slice(0, 120), by: S.meId || 'local', at: Date.now() });
+    const split = TOUR() ? $$('input[name="xsplit"]:checked').map(i => +i.value) : null;
+    if (split && !split.length) { toast('Tick who it was for.'); return; }
+    S.xpend = { cat, payer, ...(split ? { split } : {}) };
+    const ok = await put('spend', newId('x'), { amount, cat, payer, ...(split ? { split } : {}), date: isIso($('#xDate').value) ? $('#xDate').value : today(), note: $('#xNote').value.trim().slice(0, 120), by: S.meId || 'local', at: Date.now() });
     if (ok) toast(`${yen(amount)} added`);
   }
 });
@@ -2044,7 +2120,7 @@ function kindShape(kind, cx, cy, r, fill) {
   const k = KINDS[kind] || KINDS.see, f = `fill="${fill}" stroke="none"`;
   return k.shape === 'circle' ? `<circle cx="${cx}" cy="${cy}" r="${r}" ${f}/>` : k.shape === 'tri' ? `<path d="M${cx} ${cy - r}L${cx + r * 1.1} ${cy + r * 0.9}H${cx - r * 1.1}z" ${f}/>`
     : k.shape === 'square' ? `<rect x="${cx - r}" y="${cy - r}" width="${r * 2}" height="${r * 2}" ${f}/>` : k.shape === 'half' ? `<path d="M${cx - r} ${cy + r * 0.5}a${r} ${r} 0 0 1 ${r * 2} 0z" ${f}/>`
-    : k.shape === 'bar' ? `<rect x="${cx - r * 1.3}" y="${cy - r * 0.35}" width="${r * 2.6}" height="${r * 0.7}" ${f}/>` : `<path d="M${cx - r} ${cy + r}V${cy - r}a${r * 2} ${r * 2} 0 0 1 ${r * 2} ${r * 2}z" ${f}/>`;
+    : k.shape === 'bar' ? `<rect x="${cx - r * 1.3}" y="${cy - r * 0.35}" width="${r * 2.6}" height="${r * 0.7}" ${f}/>` : k.shape === 'diamond' ? `<path d="M${cx} ${cy - r * 1.2}L${cx + r * 1.2} ${cy}L${cx} ${cy + r * 1.2}L${cx - r * 1.2} ${cy}z" ${f}/>` : `<path d="M${cx - r} ${cy + r}V${cy - r}a${r * 2} ${r * 2} 0 0 1 ${r * 2} ${r * 2}z" ${f}/>`;
 }
 function postcardSVG(p, extra) {
   const rot = (hash(p.id) % 7) - 3, k = KINDS[p.kind] || KINDS.see, col = KC[k.color], f0 = picsOf(p)[0], src = f0 ? photoSrc(f0) : '';
@@ -2094,6 +2170,15 @@ function inkStampSVG(p, extra) {
   </g></svg>`;
 }
 let justStamped = null;
+// a gig's day: load-in to curfew, the venue contact and the setlist
+const GIG_TIMES = [['loadIn', 'Load-in'], ['sound', 'Soundcheck'], ['doors', 'Doors'], ['time', 'On stage'], ['curfew', 'Curfew']];
+const songsOf = p => String(p.setlist || '').split('\n').map(l => l.replace(/^\s*\d+[.)]\s*/, '').trim()).filter(Boolean);
+function gigDayHTML(p, copy) {
+  const times = GIG_TIMES.filter(([k]) => p[k]), songs = songsOf(p);
+  if (!times.length && !p.contact && !songs.length) return '';
+  return `<div class="wallet gigday"><div class="wh"><span class="label">Show day</span></div><div class="wb">${times.length || p.contact ? `<dl class="kv">${times.map(([k, l]) => `<dt>${l}</dt><dd class="num">${fmtTime(p[k])}</dd>`).join('')}${p.contact ? `<dt>Contact</dt><dd>${copy(p.contact, 'venue contact')}</dd>` : ''}</dl>` : ''}`
+    + `${songs.length ? `<details class="setlist"><summary>Setlist · ${songs.length} song${songs.length === 1 ? '' : 's'}</summary><ol>${songs.map(t => `<li>${esc(t)}</li>`).join('')}</ol></details>` : ''}</div></div>`;
+}
 function whenText(p) {
   if (!p.start) return 'No date yet';
   if (p.kind === 'stay' && p.end) { const n = nightsOf(p); return `${fmtDay(p.start)} → ${fmtDay(p.end)}<small>${n} night${n === 1 ? '' : 's'}</small>`; }
@@ -2110,8 +2195,8 @@ function renderCard() {
   const peersHere = S.peers.filter(pe => pe.presence && pe.presence.sel === p.id);
   const editable = canEdit();
   let price = '';
-  if (p.price != null) price = `<div class="price"><span class="big-num">${money(p.price)}</span><span class="per">${p.kind === 'stay' ? 'a night for both' : 'for both'} · ${other(p.price)}</span>
-      ${p.kind === 'stay' && n > 1 ? `<span class="more num">${money(tot)} for ${n} nights (${other(tot)}) · ${money(tot / 2)} each</span>` : p.kind === 'stay' ? `<span class="more num">${money(p.price / 2)} each</span>` : ''}${p.priceNote ? `<span class="note">${esc(p.priceNote)}</span>` : ''}</div>`;
+  if (p.price != null) price = `<div class="price"><span class="big-num">${money(p.price)}</span><span class="per">${p.kind === 'stay' ? 'a night ' + forAll() : forAll()} · ${other(p.price)}</span>
+      ${p.kind === 'stay' && n > 1 ? `<span class="more num">${money(tot)} for ${n} nights (${other(tot)}) · ${money(tot / S.settings.names.length)} each</span>` : p.kind === 'stay' ? `<span class="more num">${money(p.price / S.settings.names.length)} each</span>` : ''}${p.priceNote ? `<span class="note">${esc(p.priceNote)}</span>` : ''}</div>`;
   else if (p.priceNote) price = `<div class="price"><span class="note" style="margin:0">${esc(p.priceNote)}</span></div>`;
   const copy = (v, label) => `<button class="copyable" type="button" data-copy="${esc(v)}" aria-label="Copy ${esc(label)}">${esc(v)}${icon('copy')}</button>`;
   const hasWallet = p.conf || p.checkin || p.checkout || p.address || p.addressJa || p.phone;
@@ -2120,6 +2205,7 @@ function renderCard() {
   const wallet = hasWallet || tix.length ? `<div class="wallet"><div class="wh"><span class="label">${!hasWallet ? 'Tickets' : p.conf || p.checkin || p.checkout ? 'Booking' : 'Details'}</span><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${tix.length ? `<button class="btn btn-sm" type="button" data-tix="0">${icon('ticket')}Show ticket</button>` : ''}${p.addressJa || p.address ? `<button class="btn btn-sm" type="button" id="driverBtn">${icon('car')}Show to driver</button>` : ''}</span></div><div class="wb">${hasWallet ? `<dl class="kv">
       ${p.conf ? `<dt>Ref</dt><dd>${copy(p.conf, 'booking reference')}</dd>` : ''}${p.checkin ? `<dt>Check-in</dt><dd>from ${fmtTime(p.checkin)}</dd>` : ''}${p.checkout ? `<dt>Check-out</dt><dd>by ${fmtTime(p.checkout)}</dd>` : ''}
       ${p.address ? `<dt>Address</dt><dd>${copy(p.address, 'address')}</dd>` : ''}${p.addressJa ? `<dt>${esc(ADDR_LBL())}</dt><dd class="ja" lang="${esc(COUNTRY().lang)}">${copy(p.addressJa, (LANG() || 'local') + ' address')}</dd>` : ''}${p.phone ? `<dt>Phone</dt><dd>${copy(p.phone, 'phone number')}</dd>` : ''}</dl>` : ''}${tixRow}</div></div>` : '';
+  const gig = p.kind === 'gig' ? gigDayHTML(p, copy) : '';
   const photos = pics.map((f, j) => { const src = photoSrc(f); return src ? `<button class="ph" type="button" data-ph="${j}" aria-label="Open photo ${j + 1}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async"></button>` : ''; }).join('');
   const addPh = editable ? `<button class="ph add" type="button" id="addPhoto">${icon('camera')}<span>Add photos</span></button>` : '';
   const arts = artsOf(p), artRow = arts.length ? `<div class="cardarts"><span class="label">Artworks</span><div class="sketchgrid">${arts.map(f => `<button class="sketch" type="button" data-art="${esc(f.key)}" aria-label="Open ${esc(artLabel(p, f))}"><span class="frame"><img src="${esc(photoSrc(f))}" alt="" loading="lazy" decoding="async"></span>${f.title ? `<span class="sk-t">${esc(f.title)}</span>` : ''}</button>`).join('')}</div></div>` : '';
@@ -2142,7 +2228,7 @@ function renderCard() {
   <div class="cbody">
     <div class="chips"><span class="chip soft">${glyph(p.kind, { status: p.status })}${esc(k.label)}</span><span class="chip ${p.status}">${statusLabel(p)}</span><span class="when num">${whenText(p)}</span></div>
     ${peersHere.map(pe => `<div class="peerhere" style="--pc:${esc(who(pe.by).color)}"><i></i>${esc(firstName(pe.by))} is looking at this too</div>`).join('')}
-    ${price}${wallet}
+    ${gig}${price}${wallet}
     ${photos || addPh ? `<div class="photos">${photos}${addPh}</div>` : ''}${artRow}
     ${p.notes ? `<div class="notes">${esc(p.notes)}</div>` : ''}
     <div class="acts">
@@ -2155,7 +2241,7 @@ function renderCard() {
       ${p.links.map(l => `<a class="btn btn-sm" href="${esc(l.url)}" target="_blank" rel="noopener">${icon('link')}${esc(l.label)}</a>`).join('')}
       ${sample && hasLoc(p) && editable ? `<button class="btn btn-sm" type="button" id="ideasBtn">${icon('spark')}Ideas nearby</button>` : ''}
     </div>
-    ${likers.length >= 2 ? '<div class="both">You both love this one.</div>' : ''}
+    ${likers.length >= 2 ? `<div class="both">${TOUR() ? `${likers.length} of you love this one.` : 'You both love this one.'}</div>` : ''}
     ${ideas}
     <div class="cfoot">${cr}${ed}<span class="spacer"></span>${editable ? `<button class="btn btn-sm" type="button" id="moveBtn">${icon('move')}Move</button><button class="btn btn-sm btn-primary" type="button" id="editBtn">${icon('edit')}Edit</button>` : ''}</div>
   </div>`;
@@ -2218,18 +2304,21 @@ function onCountry() {
 /* ---------- dialog ---------- */
 let draft = null, lastFocus = null;
 const F = { scrim: $('#dlgScrim'), form: $('#dlg'), name: $('#fName'), ja: $('#fJa'), start: $('#fStart'), end: $('#fEnd'), time: $('#fTime'), price: $('#fPrice'), cur: $('#fCur'), pnote: $('#fPriceNote'), notes: $('#fNotes'), loc: $('#fLoc'), sugg: $('#fSugg'), where: $('#fWhere'),
-  conf: $('#fConf'), cin: $('#fIn'), cout: $('#fOut'), addr: $('#fAddr'), addrJa: $('#fAddrJa'), phone: $('#fPhone'), links: $('#fLinks') };
-$('#fKind').innerHTML = Object.entries(KINDS).map(([k, v]) => `<label><input type="radio" name="kind" value="${k}">${glyph(k)}${esc(v.label)}</label>`).join('');
+  conf: $('#fConf'), cin: $('#fIn'), cout: $('#fOut'), addr: $('#fAddr'), addrJa: $('#fAddrJa'), phone: $('#fPhone'), links: $('#fLinks'),
+  loadIn: $('#fLoadIn'), sound: $('#fSound'), doors: $('#fDoors'), curfew: $('#fCurfew'), contact: $('#fContact'), setlist: $('#fSetlist') };
+let kindsDrawn = '';   // the kind buttons follow the trip type: a band tour adds Gig, first
+function drawKinds() { const sig = kindsNow().map(([k]) => k).join(); if (sig === kindsDrawn) return; kindsDrawn = sig; $('#fKind').innerHTML = kindsNow().map(([k, v]) => `<label><input type="radio" name="kind" value="${k}">${glyph(k)}${esc(v.label)}</label>`).join(''); }
+drawKinds();
 const radio = (name, v) => $$(`#dlg input[name="${name}"]`).forEach(r => r.checked = r.value === v);
 const radioVal = name => ($(`#dlg input[name="${name}"]:checked`) || {}).value;
 function syncKind() {
-  const k = radioVal('kind'), stay = k === 'stay';
-  $('#endWrap').hidden = !stay;
-  $('#startLbl').textContent = stay ? 'Check-in date' : 'Date';
-  $('#timeLbl').textContent = stay ? 'Arrive around' : k === 'move' ? 'Leave at' : 'Time';
-  $('#priceLbl').textContent = stay ? 'Price a night for both' : 'Cost for both';
+  const k = radioVal('kind'), stay = k === 'stay', gig = k === 'gig';
+  $('#endWrap').hidden = !stay; $('#gigWrap').hidden = !gig; $('#fPriceRow').hidden = gig;
+  $('#startLbl').textContent = stay ? 'Check-in date' : gig ? 'Gig date' : 'Date';
+  $('#timeLbl').textContent = stay ? 'Arrive around' : k === 'move' ? 'Leave at' : gig ? 'On stage' : 'Time';
+  $('#priceLbl').textContent = stay ? 'Price a night ' + forAll() : 'Cost ' + forAll();
   $('#plannedLbl').textContent = stay ? 'Shortlist' : 'Planned';
-  F.name.placeholder = k === 'note' ? 'A short title (optional)' : k === 'move' ? 'Ferry from Uno to Naoshima' : 'Benesse House';
+  F.name.placeholder = k === 'note' ? 'A short title (optional)' : k === 'move' ? 'Ferry from Uno to Naoshima' : gig ? 'The venue' : 'Benesse House';
 }
 $('#fKind').addEventListener('change', syncKind);
 function syncWhere() {
@@ -2239,8 +2328,8 @@ function syncWhere() {
 function openDialog(p) {
   if (!canEdit()) return;
   closePop(); lastFocus = document.activeElement;
-  draft = { ...p }; const isNew = !p.id;
-  $('#dlgTitle').textContent = isNew ? (p.kind === 'note' ? 'Add a note' : p.kind === 'stay' ? 'Add a stay' : p.kind === 'move' ? 'Add travel' : 'Add a place') : 'Edit ' + p.name;
+  draft = { ...p }; const isNew = !p.id; drawKinds();
+  $('#dlgTitle').textContent = isNew ? (p.kind === 'note' ? 'Add a note' : p.kind === 'stay' ? 'Add a stay' : p.kind === 'move' ? 'Add travel' : p.kind === 'gig' ? 'Add a gig' : 'Add a place') : 'Edit ' + p.name;
   F.name.value = p.title !== undefined ? p.title : (p.name || ''); F.ja.value = p.ja || '';
   radio('kind', p.kind || 'see'); radio('status', p.status || 'planned'); syncKind();
   [F.start, F.end].forEach(i => { i.min = TRIP.start; i.max = TRIP.end; });
@@ -2249,6 +2338,7 @@ function openDialog(p) {
   F.pnote.value = p.priceNote || ''; F.notes.value = p.notes || ''; F.loc.value = '';
   F.conf.value = p.conf || ''; F.cin.value = p.checkin || ''; F.cout.value = p.checkout || ''; F.addr.value = p.address || ''; F.addrJa.value = p.addressJa || ''; F.phone.value = p.phone || '';
   F.links.value = (p.links || []).map(l => `${l.label} | ${l.url}`).join('\n');
+  for (const k of ['loadIn', 'sound', 'doors', 'curfew', 'contact', 'setlist']) F[k].value = p[k] || '';
   $('#fMore').open = !!(p.conf || p.address || p.addressJa || p.phone || (p.links && p.links.length) || (p.kind === 'stay' && isNew));
   F.sugg.hidden = true; syncWhere();
   $('#fPasteBox').hidden = true; $('#fPasteBox').value = ''; pasteNote(''); pdfPending = null; $('#fKeepWrap').hidden = true; $('#fKeepPdf').checked = true;
@@ -2295,7 +2385,8 @@ function readForm() {
   const k = radioVal('kind'); const pv = parseAmt(F.price.value);
   const price = isFinite(pv) && pv > 0 && (F.cur.value !== 'aud' || S.settings.rate) ? roundL(F.cur.value === 'aud' ? pv * S.settings.rate : pv) : null;
   return { ...draft, title: F.name.value.trim(), name: F.name.value.trim(), ja: F.ja.value.trim(), kind: k, status: radioVal('status') || 'planned', start: F.start.value, end: k === 'stay' ? F.end.value : '', time: hhmm(F.time.value), price, priceNote: F.pnote.value.trim(), linksRaw: F.links.value, notes: F.notes.value.trim(),
-    conf: F.conf.value.trim(), checkin: hhmm(F.cin.value), checkout: hhmm(F.cout.value), address: F.addr.value.trim(), addressJa: F.addrJa.value.trim(), phone: F.phone.value.trim() };
+    conf: F.conf.value.trim(), checkin: hhmm(F.cin.value), checkout: hhmm(F.cout.value), address: F.addr.value.trim(), addressJa: F.addrJa.value.trim(), phone: F.phone.value.trim(),
+    loadIn: hhmm(F.loadIn.value), sound: hhmm(F.sound.value), doors: hhmm(F.doors.value), curfew: hhmm(F.curfew.value), contact: F.contact.value.trim().slice(0, 80), setlist: F.setlist.value.trim().slice(0, 3000) };
 }
 function parseLinks(raw) {
   const out = [], bad = [];
@@ -2318,6 +2409,9 @@ F.form.addEventListener('submit', async e => {
   if (d.kind === 'stay' && d.start && d.end && d.end <= d.start) { F.end.focus(); toast('Check-out needs to be after check-in.'); return; }
   const data = { name: d.name, ja: d.ja, kind: d.kind, status: d.status, start: d.start, end: d.end, time: d.time, price: d.price, priceNote: d.priceNote, links: pl.links, link: '', notes: d.notes,
     conf: d.conf, checkin: d.checkin, checkout: d.checkout, address: d.address, addressJa: d.addressJa, phone: d.phone, lat: hasLoc(d) ? d.lat : null, lng: hasLoc(d) ? d.lng : null };
+  // a gig's day; written only for gigs, or to clear them when a gig becomes something else, so a holiday's places stay as they were
+  const gigKeys = ['loadIn', 'sound', 'doors', 'curfew', 'contact', 'setlist'];
+  if (d.kind === 'gig') for (const k of gigKeys) data[k] = d[k]; else if (gigKeys.some(k => draft && draft[k])) for (const k of gigKeys) data[k] = '';
   $('#fSave').disabled = true;
   let ok, id = d.id;
   if (!id) { id = newId(); ok = await put('places', id, { ...data, by: S.meId || 'local', created: Date.now(), likes: {}, photos: {} }, 'added'); }
@@ -2926,8 +3020,10 @@ async function importOld(input) {
 }
 
 /* ---------- render ---------- */
+let legendTour = false;
 function renderAll(skipProfiles) {
   renderHeader(); renderDays(); renderNav(); renderPanel(); renderRoute(); renderPins(); renderCard();
+  if (TOUR() !== legendTour) { legendTour = TOUR(); renderLegend(); }   // a band tour's legend starts with Gig
   if (!skipProfiles) refreshProfiles();
 }
 uiReady = true; onCountry();
@@ -3384,6 +3480,7 @@ function kpShape(ctx, kind, cx, cy, r, fill) {
   else if (sh === 'square') ctx.rect(cx - r, cy - r, r * 2, r * 2);
   else if (sh === 'half') { ctx.arc(cx, cy + r * 0.5, r, Math.PI, 0); }
   else if (sh === 'bar') ctx.rect(cx - r * 1.3, cy - r * 0.35, r * 2.6, r * 0.7);
+  else if (sh === 'diamond') { ctx.moveTo(cx, cy - r * 1.2); ctx.lineTo(cx + r * 1.2, cy); ctx.lineTo(cx, cy + r * 1.2); ctx.lineTo(cx - r * 1.2, cy); }
   else { ctx.moveTo(cx - r, cy + r); ctx.lineTo(cx - r, cy - r); ctx.arc(cx - r, cy + r, r * 2, -Math.PI / 2, 0); }
   ctx.closePath(); ctx.fill();
 }
@@ -3424,8 +3521,11 @@ async function kpEmit(pg, name, pad) {
 }
 const kpBlob = c => new Promise(res => c.toBlob(b => res(b), 'image/jpeg', 0.9));
 // the route on a plain map: land, the line between stays, and every place as its shape
+// a band tour's shows in date order: the route on its book's cover, numbered the same as its tour dates
+const kpGigs = () => [...S.places.values()].filter(p => p.kind === 'gig' && p.status !== 'maybe' && p.start).sort((a, b) => a.start.localeCompare(b.start) || timeKey(a).localeCompare(timeKey(b)));
 async function kpMap(ctx, x, y, w, h, pad = 40, fit = null, span = [0.4, 0.3]) {
-  const pts = [...S.places.values()].filter(p => hasLoc(p) && p.kind !== 'note' && p.status !== 'maybe'), stays = routeStays();
+  const pts = [...S.places.values()].filter(p => hasLoc(p) && p.kind !== 'note' && p.status !== 'maybe'), gigs = TOUR() ? kpGigs() : [], onMap = gigs.filter(hasLoc);
+  const tourRoute = onMap.length > 1, stays = tourRoute ? onMap : routeStays(), num = p => tourRoute ? gigs.indexOf(p) + 1 : stays.indexOf(p) + 1, routeKind = tourRoute ? 'gig' : 'stay';
   let lo = [180, 85], hi = [-180, -85];
   for (const p of fit || pts) { lo = [Math.min(lo[0], p.lng), Math.min(lo[1], p.lat)]; hi = [Math.max(hi[0], p.lng), Math.max(hi[1], p.lat)]; }
   if (!(fit || pts).length) { const b = COUNTRY().bbox; lo = [b[0], b[1]]; hi = [b[2], b[3]]; }
@@ -3445,13 +3545,28 @@ async function kpMap(ctx, x, y, w, h, pad = 40, fit = null, span = [0.4, 0.3]) {
     ctx.beginPath(); stays.forEach((p, i) => { const [a, b] = xy(p); if (i) ctx.lineTo(a, b); else ctx.moveTo(a, b); });
     ctx.lineJoin = 'round'; ctx.strokeStyle = KP.land; ctx.lineWidth = 12; ctx.stroke(); ctx.strokeStyle = KP.red; ctx.lineWidth = 5; ctx.stroke();
   }
-  for (const p of pts) if (p.kind !== 'stay') { const [a, b] = xy(p); kpShape(ctx, p.kind, a, b, 11, KP.surface); kpShape(ctx, p.kind, a, b, 8, kpKindColor(p.kind)); }
-  stays.forEach((p, i) => {
+  for (const p of pts) if (p.kind !== routeKind) { const [a, b] = xy(p); kpShape(ctx, p.kind, a, b, 11, KP.surface); kpShape(ctx, p.kind, a, b, 8, kpKindColor(p.kind)); }
+  if (tourRoute) kpGigMarks(ctx, stays.map(p => [xy(p), num(p)]));
+  else stays.forEach((p, i) => {
     const [a, b] = xy(p); ctx.fillStyle = KP.surface; ctx.fillRect(a - 20, b - 20, 40, 40); ctx.fillStyle = KP.red; ctx.fillRect(a - 16, b - 16, 32, 32);
-    ctx.fillStyle = '#fff'; kpFont(ctx, 800, 20); ctx.textAlign = 'center'; ctx.fillText(String(i + 1), a, b + 7); ctx.textAlign = 'left';
+    ctx.fillStyle = '#fff'; kpFont(ctx, 800, 20); ctx.textAlign = 'center'; ctx.fillText(String(num(p)), a, b + 7); ctx.textAlign = 'left';
   });
   ctx.restore(); ctx.strokeStyle = KP.ink; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h);
   return stays;
+}
+// a tour's gig markers: shows in the same town share one marker, numbered 2·3, so no number hides another
+function kpGigMarks(ctx, marks) {
+  const groups = [];
+  for (const [[a, b], n] of marks) {
+    const g = groups.find(g => Math.abs(g.a - a) < 40 && Math.abs(g.b - b) < 40);
+    if (g) g.n.push(n); else groups.push({ a, b, n: [n] });
+  }
+  kpFont(ctx, 800, 20);
+  for (const { a, b, n } of groups) {
+    const t = n.length > 3 ? n.slice(0, 2).join('·') + '+' : n.join('·'), w = Math.max(32, ctx.measureText(t).width + 16);
+    ctx.fillStyle = KP.surface; ctx.fillRect(a - w / 2 - 4, b - 20, w + 8, 40); ctx.fillStyle = KP.red; ctx.fillRect(a - w / 2, b - 16, w, 32);
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(t, a, b + 7); ctx.textAlign = 'left';
+  }
 }
 const kpDates = () => `${parseD(TRIP.start).toLocaleDateString('en-AU', { day: 'numeric', month: 'long' })} to ${parseD(TRIP.end).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' })}`;
 const kpNum = (ctx, n, x, y, s) => { ctx.fillStyle = KP.red; ctx.fillRect(x, y, s, s); ctx.fillStyle = '#fff'; kpFont(ctx, 800, s * 0.6); ctx.textAlign = 'center'; ctx.fillText(String(n), x + s / 2, y + s * 0.72); ctx.textAlign = 'left'; };
@@ -3462,18 +3577,38 @@ async function kpCover() {
   const pg = kpPage(), { ctx } = pg, M = KP.M, LW = 450, tw = LW - M - 36, names = (S.settings.names || []).filter(Boolean), title = S.settings.title || COUNTRY().name;
   const stays = await kpMap(ctx, LW, -6, KP.W - LW + 6, KP.H + 12, 100);
   kpMark(ctx, M, M + 4, 70);
-  ctx.fillStyle = KP.ink2; kpFont(ctx, 800, 13); ctx.fillText(kpEdition === 'sketch' ? 'A  W A Y M A R K  S K E T C H B O O K' : 'A  W A Y M A R K  K E E P S A K E', M, M + 96);
+  ctx.fillStyle = KP.ink2; kpFont(ctx, 800, 13); ctx.fillText(kpEdition === 'sketch' ? 'A  W A Y M A R K  S K E T C H B O O K' : TOUR() ? 'A  W A Y M A R K  T O U R  B O O K' : 'A  W A Y M A R K  K E E P S A K E', M, M + 96);
   let fs = 76; for (; fs > 40; fs -= 4) { kpFont(ctx, 800, fs); if (title.split(/\s+/).every(w => ctx.measureText(w).width <= tw) && kpWrap(ctx, title, tw).length <= 3) break; }
   ctx.fillStyle = KP.ink; kpFont(ctx, 800, fs); let y = M + 116 + fs;
   for (const l of kpWrap(ctx, title, tw, 3)) { ctx.fillText(kpFit(ctx, l, tw), M - 2, y); y += fs * 1.04; }
   y += 4; ctx.fillStyle = KP.ink2; kpFont(ctx, 700, 20);
   for (const l of [COUNTRY().name, ...kpWrap(ctx, kpDates(), tw)]) { ctx.fillText(l, M, y); y += 28; }
+  if (TOUR()) { await kpTourDates(ctx, names, y, tw); await kpEmit(pg, 'cover'); return; }
   if (names.length) { ctx.fillStyle = KP.ink; kpFont(ctx, 800, 20); ctx.fillText(kpFit(ctx, names.join(' and '), tw), M, y + 8); }
   const all = [...S.places.values()].filter(p => p.kind !== 'note'), bk = BOOK();
   const lines = [kpPlural(TRIP_DAYS.length, 'day'), kpPlural(stays.length, 'stay'), kpPlural(all.filter(p => p.status !== 'maybe').length, 'place'), `${all.filter(p => p.visited).length} ${bk.count}`];
   let by = KP.H - M - lines.length * 30; ctx.fillStyle = KP.ink; ctx.fillRect(M, by - 14, tw, 2); kpFont(ctx, 800, 20);
   for (const l of lines) { by += 30; ctx.fillText(l, M, by); }
   await kpEmit(pg, 'cover');
+}
+// a tour book's cover, under the dates: the band, then every show in date order, numbered as on the map
+async function kpTourDates(ctx, names, y, tw) {
+  const M = KP.M, gigs = kpGigs(), who = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names.join('');
+  ctx.fillStyle = KP.ink; kpFont(ctx, 800, 20); y += 8; for (const l of kpWrap(ctx, who, tw, 3)) { ctx.fillText(kpFit(ctx, l, tw), M, y); y += 26; }
+  if (!gigs.length) return;
+  y += 14; ctx.fillRect(M, y, tw, 2); y += 30; kpFont(ctx, 800, 15); ctx.fillText(kpPlural(gigs.length, 'show').toUpperCase().split('').join(' ').replace(/   /g, '  '), M, y); y += 12;
+  // as many dates as fit at a readable size; a long tour ends with how many more
+  let fs = 15, lh = 26; const room = KP.H - M - y; if (gigs.length * lh > room) { fs = 13; lh = 21; }
+  const fit = Math.max(1, Math.floor(room / lh)), show = gigs.length <= fit ? gigs : gigs.slice(0, fit - 1);
+  // the venue column starts after the widest date, so no date runs into its venue
+  const day = g => parseD(g.start).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+  kpFont(ctx, 700, fs); const dx = M + fs + 14 + Math.max(...show.map(g => ctx.measureText(day(g)).width)) + 14;
+  for (const g of show) {
+    y += lh; const n = gigs.indexOf(g) + 1, area = hasLoc(g) ? areaOf(g) : '';
+    kpNum(ctx, n, M, y - fs - 1, fs + 5); ctx.fillStyle = KP.ink2; kpFont(ctx, 700, fs); ctx.fillText(day(g), M + fs + 14, y);
+    ctx.fillStyle = KP.ink; kpFont(ctx, 800, fs); ctx.fillText(kpFit(ctx, g.name + (area && area !== g.name && area !== 'Elsewhere' ? ', ' + area : ''), M + tw - dx), dx, y);
+  }
+  if (show.length < gigs.length) { y += lh; ctx.fillStyle = KP.ink2; kpFont(ctx, 700, fs); ctx.fillText(`and ${kpPlural(gigs.length - show.length, 'more show')}`, M + fs + 14, y); }
 }
 // every page after the cover: one photo, whole and uncropped, with small text beside it saying when and where
 // every page after the cover: one photo or artwork, whole and uncropped, with small text beside it saying what, where and when
@@ -3490,7 +3625,8 @@ async function kpPhotos() {
     try { ctx.drawImage(im, M, dy, dw, dh); } catch (e) {}
     ctx.strokeStyle = KP.ink; ctx.lineWidth = 2; ctx.strokeRect(M, dy, dw, dh);
     const x = M + dw + gap, w = KP.W - M - x, day = (f.w && f.drawn) || p.start || p.visited || (f.at ? isoOf(new Date(f.at)) : ''), area = hasLoc(p) ? areaOf(p) : '';
-    const lines = []; ctx.fillStyle = KP.ink; kpFont(ctx, 800, 19); for (const l of kpWrap(ctx, f.w && f.title ? f.title : p.name, w, 4)) lines.push([l, 800, 19, KP.ink, 25]);
+    const lines = []; if (p.kind === 'gig' && !(f.w && f.title)) lines.push(['Live at', 800, 14, KP.red, 20]);
+    ctx.fillStyle = KP.ink; kpFont(ctx, 800, 19); for (const l of kpWrap(ctx, f.w && f.title ? f.title : p.name, w, 4)) lines.push([l, 800, 19, KP.ink, 25]);
     if (f.w && artPlaceLine(p, f)) for (const l of kpWrap(ctx, 'Drawn at ' + p.name, w, 2)) lines.push([l, 600, 15, KP.ink2, 22]);
     if (p.ja) lines.push([p.ja, 600, 15, KP.ink2, 24]);
     if (f.w && f.medium) lines.push([f.medium, 600, 15, KP.ink2, 22]);
@@ -3754,21 +3890,28 @@ function openSettings(first) {
   closeSettings();
   const st = local.settings || {}, names = Array.isArray(st.names) ? st.names : [];
   const has = Object.keys(local.places || {}).length > 0, cc = COUNTRIES[st.country] ? st.country : 'JP', home = HOMES.includes(st.home) ? st.home : 'AUD';
-  let look = LOOKS[st.look] ? st.look : 'ochre';
+  let look = LOOKS[st.look] ? st.look : 'ochre', tour = st.type === 'tour';
+  const typeLocked = has || Object.keys(local.spend || {}).length > 0;   // the kind of trip is set when the trip is made, like the country
+  const band = tour ? names.slice(0, BAND_MAX) : [st.me || '', '', '', ''];
+  const bandInput = (v, i) => `<input class="input" data-band value="${esc(v || '')}" placeholder="${i ? 'Band member or crew' : 'Your name'}" aria-label="Band member ${i + 1}" autocomplete="off">`;
   const others = first ? tripsReg().list.filter(t => t.id !== tripId(st)).length : 0;
   const el = document.createElement('div'); el.className = 'scrim'; el.id = 'setScrim';
   const opt = (v, label, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(label)}</option>`;
   el.innerHTML = `<form class="dlg" id="setForm" novalidate><div class="dlg-h"><h2>${!first ? 'Trip settings' : st.after ? 'Next country' : others ? 'New trip' : 'Welcome to Waymark'}</h2>${first ? '' : `<button class="iconbtn" type="button" data-sx aria-label="Close">${icon('x')}</button>`}</div>
     <div class="dlg-b">${first && st.after ? `<p style="margin:0;font:500 15px/1.5 var(--font);color:var(--ink-2)">Carry on from <b>${esc(st.from || 'your trip')}</b>. Pick the next country and its dates. Your names and home money come with you, and ${esc(st.from || 'the earlier part')} stays saved under Trips.</p>` : first ? `<p style="margin:0;font:500 15px/1.5 var(--font);color:var(--ink-2)">${others ? 'Set up the new trip below, or import a trip file you were sent. Your other trips stay saved on this phone.' : 'Waymark keeps your trip on this phone and works without internet. Import the trip file you were sent, or set up a new trip below.'}</p><label class="btn btn-primary">${icon('upload')}Import a trip file<input type="file" class="tripImport" accept=".json,application/json" hidden></label>` : ''}
       <div class="field"><label for="stMe">Your name</label><input class="input" id="stMe" autocomplete="given-name" value="${esc(st.me || '')}" placeholder="Shown on things you add"></div>
+      <div class="field"><span class="flabel" id="stTypeLbl">Kind of trip</span><div class="stat tripkind" role="radiogroup" aria-labelledby="stTypeLbl"><label><input type="radio" name="sttype" value=""${tour ? '' : ' checked'}${typeLocked ? ' disabled' : ''}>Holiday</label><label><input type="radio" name="sttype" value="tour"${tour ? ' checked' : ''}${typeLocked ? ' disabled' : ''}>Band tour</label></div>
+        <small class="hint" id="stTypeHint">${typeLocked ? 'Set when the trip was made. Start a new trip to change it.' : 'A band tour adds gigs, room for the whole band and shared costs between you all.'}</small></div>
       <div class="field"><label for="stCountry">Country</label><select class="input" id="stCountry"${has ? ' disabled' : ''}>${COUNTRY_LIST.map(c => opt(c.code, c.name, c.code === cc)).join('')}</select>
         <small class="hint" id="stCountryHint">${has ? 'Set when the trip was made. Start a new trip to change it.' : 'Sets the phrases, money, local names and the keepsake book.'}</small></div>
       <div class="field" id="stCurField" hidden><label for="stCur">Local money</label><select class="input" id="stCur"${has ? ' disabled' : ''}>${Object.entries(CUR).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([k, c]) => opt(k, `${c.name} (${k})`, k === (CUR[st.cur] ? st.cur : 'USD'))).join('')}</select><small class="hint">The money you will pay in there. There is no phrase card for a country outside the list; the map, plan, spending and keepsake book all work.</small></div>
       <div class="field"><span class="flabel" id="stLookLbl">Colours</span><div class="looks" role="radiogroup" aria-labelledby="stLookLbl">${Object.entries(LOOKS).map(([k, l]) => `<button class="look" type="button" role="radio" aria-checked="${k === look}" data-lookpick="${k}"><span class="look-sw" style="background:linear-gradient(135deg,${l.sw[0]} 50%,${l.sw[1]} 50%)"></span>${esc(l.name)}</button>`).join('')}</div>
         <small class="hint">Ochre turns indigo at night with your phone. Paper white and Stone stay light, and Indigo stays dark. Change it any time in Trip settings.</small></div>
-      <div class="field"><label for="stTitle">Trip name</label><input class="input" id="stTitle" value="${esc(st.title || '')}" placeholder="${esc(COUNTRIES[cc].sample.title)}"></div>
-      <div class="g2"><div class="field"><label for="stStart">First day</label><input class="input" type="date" id="stStart" value="${esc(st.start || '')}"></div><div class="field"><label for="stEnd">Fly home</label><input class="input" type="date" id="stEnd" value="${esc(st.end || '')}"></div></div>
-      <div class="g2"><div class="field"><label for="stN0">Traveller one</label><input class="input" id="stN0" value="${esc(names[0] || st.me || '')}"></div><div class="field"><label for="stN1">Traveller two</label><input class="input" id="stN1" value="${esc(names[1] || '')}"></div></div>
+      <div class="field"><label for="stTitle" id="stTitleLbl">Trip name</label><input class="input" id="stTitle" value="${esc(st.title || '')}" placeholder="${esc(COUNTRIES[cc].sample.title)}"></div>
+      <div class="g2"><div class="field"><label for="stStart">First day</label><input class="input" type="date" id="stStart" value="${esc(st.start || '')}"></div><div class="field"><label for="stEnd" id="stEndLbl">Fly home</label><input class="input" type="date" id="stEnd" value="${esc(st.end || '')}"></div></div>
+      <div class="field" id="stBandF"><span class="flabel">Band and crew</span><div class="band" id="stBand">${band.map(bandInput).join('')}</div>
+        <button class="btn btn-sm" type="button" id="stBandAdd">${icon('plus')}Add someone</button><small class="hint">Up to ${BAND_MAX}. Anyone here can pay for things and share costs.</small></div>
+      <div class="g2" id="stTwo"><div class="field"><label for="stN0">Traveller one</label><input class="input" id="stN0" value="${esc(names[0] || st.me || '')}"></div><div class="field"><label for="stN1">Traveller two</label><input class="input" id="stN1" value="${esc(names[1] || '')}"></div></div>
       <div class="g2"><div class="field"><label for="stHome">Home money</label><select class="input" id="stHome">${HOMES.map(h => opt(h, `${CUR[h].pre.trim()} ${CUR[h].name}`, h === home)).join('')}</select></div>
         <div class="field"><label for="stRate" id="stRateLbl"></label><div class="row2"><input class="input num" id="stRate" inputmode="decimal" value="${esc(st.rate || '')}"><button class="btn" type="button" id="stRateGet">Today's rate</button></div></div></div>
       <small class="hint" id="stRateNote"></small></div>
@@ -3780,7 +3923,7 @@ function openSettings(first) {
   const sync = () => {
     const c = COUNTRIES[cSel.value], h = CUR[hSel.value], cur = curNow(), l = CUR[cur]; $('#stCurField').hidden = !c.any;
     $('#stRateLbl').textContent = `${h.pre.trim()}1 buys`; rate.placeholder = `${l.pre.trim()} ${cur === 'JPY' && hSel.value === 'AUD' ? '113' : ''}`.trim();
-    $('#stTitle').placeholder = c.sample.title;
+    if (!$('input[name="sttype"][value="tour"]', el).checked) $('#stTitle').placeholder = c.sample.title;
     note.textContent = hSel.value === cur ? `${c.any ? 'This trip' : c.name} uses your home money, so no rate is needed.` : `How many ${l.name.toLowerCase()} one ${h.pre.trim()} buys. Waymark uses it to show prices in ${/^(Australian|Canadian|Singapore|US|NZ|NT)\b/.test(h.name) ? h.name : h.name.toLowerCase()}.`;
   };
   const getRate = async loud => {
@@ -3791,7 +3934,21 @@ function openSettings(first) {
     if (v) { rate.value = v; auto = true; sync(); note.textContent += ` Today's rate filled in: ${CUR[h].pre.trim()}1 = ${CUR[cur].pre}${v}.`; }
     else { sync(); if (loud) toast('The rate couldn\'t be fetched. Type it in instead.'); }
   };
-  sync(); if (auto && !has) getRate(false);
+  let countryTouched = false;
+  const typeNow = () => ($('input[name="sttype"]:checked', el) || {}).value === 'tour';
+  const syncType = () => {
+    const t = typeNow(); $('#stBandF').hidden = !t; $('#stTwo').hidden = t;
+    $('#stTitleLbl').textContent = t ? 'Band or tour name' : 'Trip name'; $('#stEndLbl').textContent = t ? 'Last day' : 'Fly home';
+    $('#stTitle').placeholder = t ? 'Winter tour' : COUNTRIES[cSel.value].sample.title;
+    $('#stBandAdd').hidden = $$('[data-band]', el).length >= BAND_MAX;
+  };
+  sync(); syncType(); if (auto && !has) getRate(false);
+  cSel.addEventListener('change', () => { countryTouched = true; });
+  el.addEventListener('change', e => { if (e.target.name !== 'sttype') return; syncType();
+    // a tour around the country: a new band tour starts in Australia unless the country was already chosen
+    if (typeNow() && !has && !countryTouched && COUNTRIES.AU && cSel.value !== 'AU') { cSel.value = 'AU'; sync(); if (auto) { rate.value = ''; getRate(false); } }
+    if (!typeNow()) $('#stTitle').placeholder = COUNTRIES[cSel.value].sample.title; });
+  $('#stBandAdd').onclick = () => { const b = $('#stBand'); if (b.children.length >= BAND_MAX) return; b.insertAdjacentHTML('beforeend', bandInput('', b.children.length)); b.lastElementChild.focus(); syncType(); };
   cSel.addEventListener('change', () => { sync(); if (auto) { rate.value = ''; getRate(false); } });
   curSel.addEventListener('change', () => { sync(); if (auto) { rate.value = ''; getRate(false); } });
   hSel.addEventListener('change', () => { sync(); if (auto || !has) { rate.value = ''; getRate(false); } });
@@ -3802,11 +3959,21 @@ function openSettings(first) {
   el.querySelector('form').addEventListener('submit', e => {
     e.preventDefault();
     const s = $('#stStart').value, en = $('#stEnd').value;
-    if (!isIso(s) || !isIso(en) || en <= s) { toast('Pick the first day and a later fly-home day.'); return; }
+    const isTour = typeLocked ? tour : typeNow();
+    if (!isIso(s) || !isIso(en) || en <= s) { toast(isTour ? 'Pick the first and last days of the tour.' : 'Pick the first day and a later fly-home day.'); return; }
+    let bandNow = null;
+    if (isTour) {
+      bandNow = $$('[data-band]', el).map(i => i.value.trim().slice(0, 24)); while (bandNow.length && !bandNow[bandNow.length - 1]) bandNow.pop();
+      if (!bandNow.length) { $('[data-band]', el).focus(); toast('Add the names of the band.'); return; }
+      // someone who paid for something or shares a cost stays in the band, so the money still adds up
+      const used = new Set(); for (const x of Object.values(local.spend || {})) { if (Number.isInteger(x.payer)) used.add(x.payer); for (const i of x.split || []) used.add(i); }
+      const gone = [...used].filter(i => i >= bandNow.length && i < names.length);
+      if (gone.length) { toast(`${names[gone[0]]} has costs on the tour, so they stay in the band.`); return; }
+    }
     const rv = parseFloat(String(rate.value).replace(',', '.'));
     if (rate.value.trim() && !(rv > 0 && rv < 1e6)) { rate.focus(); toast('Enter the rate as a number, or leave it empty.'); return; }
     const me = $('#stMe').value.trim().slice(0, 24), country = has ? cc : cSel.value, c = COUNTRIES[country];
-    local.settings = { ...local.settings, me, country, look, ...(c.any ? { cur: has && CUR[st.cur] ? st.cur : curSel.value } : {}), home: hSel.value, rate: rv > 0 ? rv : 0, title: $('#stTitle').value.trim().slice(0, 60) || c.sample.title.replace(/\d{4}$/, s.slice(0, 4)), start: s, end: en, names: [$('#stN0').value.trim().slice(0, 24) || me || 'Me', $('#stN1').value.trim().slice(0, 24) || 'Partner'], seen: true, at: Date.now() };
+    local.settings = { ...local.settings, me, country, look, ...(c.any ? { cur: has && CUR[st.cur] ? st.cur : curSel.value } : {}), home: hSel.value, rate: rv > 0 ? rv : 0, title: $('#stTitle').value.trim().slice(0, 60) || c.sample.title.replace(/\d{4}$/, s.slice(0, 4)), start: s, end: en, names: isTour ? bandNames(bandNow) : [$('#stN0').value.trim().slice(0, 24) || me || 'Me', $('#stN1').value.trim().slice(0, 24) || 'Partner'], ...(isTour ? { type: 'tour' } : { type: '' }), seen: true, at: Date.now() };
     S.meId = me ? 'n:' + me : 'local'; saveLocal(); noteTrip();
     // a new trip or the next country starts clean: the map, phrases and money all follow the country
     if (first && others) { location.reload(); return; }

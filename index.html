@@ -287,7 +287,7 @@ textarea.input{resize:vertical;min-height:88px;line-height:1.5}
 .app{height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px 16px}
 .top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-bottom:12px}
 .logo{display:flex;align-items:center;gap:10px;min-width:0}
-.logo svg{width:34px;height:34px;flex:none}
+.logo>svg{width:34px;height:34px;flex:none}
 .logo b{display:block;font:800 22px/1 var(--font);letter-spacing:-.04em}
 .logo small{display:block;font:600 12px/1.2 var(--font);color:var(--ink-2);margin-top:3px}
 .daychip{display:inline-flex;align-items:stretch;border:1.5px solid var(--ink);height:32px}
@@ -612,6 +612,25 @@ textarea.input{resize:vertical;min-height:88px;line-height:1.5}
 .dlg-f .spacer{flex:1}
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media (max-width:520px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.gigwrap{display:flex;flex-direction:column;gap:14px;padding:14px;border:1.5px solid var(--red)}
+.gigwrap[hidden]{display:none}
+.setlist summary{cursor:pointer;font:700 13px/1.3 var(--font)}
+.setlist ol{margin:8px 0 0;padding-left:22px;font:500 14px/1.6 var(--font)}
+.band{display:flex;flex-direction:column;gap:6px}
+.band .input{width:100%}
+.stat.tripkind{grid-template-columns:repeat(2,1fr)}
+.gigline{display:flex;flex-wrap:wrap;gap:6px}
+.gigline span{display:inline-flex;flex-direction:column;gap:2px;padding:6px 10px;border:1.5px solid var(--line-strong);font:600 11px/1.2 var(--font);color:var(--ink-2)}
+.gigline span b{font:800 15px/1.1 var(--font);color:var(--ink)}
+.gigline span.on{border-color:var(--red);box-shadow:inset 0 -3px 0 var(--red)}
+.owes{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.owes div{display:flex;justify-content:space-between;gap:12px;font:700 14px/1.35 var(--font)}
+.shares{width:100%;border-collapse:collapse;font:500 13px/1.4 var(--font)}
+.shares th,.shares td{padding:6px 0 6px 12px;border-bottom:1px solid var(--line);text-align:right}
+.shares th:first-child,.shares td:first-child{text-align:left;padding-left:0}
+.shares th{font:800 11px/1.2 var(--font);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
 .kinds{display:flex;flex-wrap:wrap;gap:6px}
 .kinds label{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 12px;border-radius:999px;border:1.5px solid var(--line-strong);cursor:pointer;font:700 13px/1 var(--font)}
 .kinds label svg.g{width:13px;height:13px}
@@ -851,7 +870,17 @@ details.more .inner{display:flex;flex-direction:column;gap:12px;margin-top:12px}
         <div class="field"><label for="fTime" id="timeLbl">Time</label><input class="input" type="time" id="fTime"></div>
         <div class="field" id="endWrap"><label for="fEnd">Check-out</label><input class="input" type="date" id="fEnd"></div>
       </div>
-      <div class="g2">
+      <div class="gigwrap" id="gigWrap" hidden>
+        <div class="g4">
+          <div class="field"><label for="fLoadIn">Load-in</label><input class="input" type="time" id="fLoadIn"></div>
+          <div class="field"><label for="fSound">Soundcheck</label><input class="input" type="time" id="fSound"></div>
+          <div class="field"><label for="fDoors">Doors</label><input class="input" type="time" id="fDoors"></div>
+          <div class="field"><label for="fCurfew">Curfew</label><input class="input" type="time" id="fCurfew"></div>
+        </div>
+        <div class="field"><label for="fContact">Venue contact</label><input class="input" id="fContact" autocomplete="off" placeholder="Name and phone number"></div>
+        <div class="field"><label for="fSetlist">Setlist, one song a line</label><textarea class="input" id="fSetlist" rows="4" style="min-height:96px"></textarea></div>
+      </div>
+      <div class="g2" id="fPriceRow">
         <div class="field"><label for="fPrice" id="priceLbl">Price a night for both</label>
           <div class="pricerow"><input class="input num" id="fPrice" inputmode="decimal" autocomplete="off" placeholder="27660"><select class="input" id="fCur" aria-label="Currency"><option value="jpy">¥</option><option value="aud">A$</option></select></div>
         </div>
